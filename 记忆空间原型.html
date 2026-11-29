@@ -104,7 +104,7 @@
   .node .sparkle{position:absolute;border-radius:50%;background:#fff;pointer-events:none;box-shadow:0 0 6px #9fb9ff}
 
   /* ---- 宇宙视图 ---- */
-  #universe-view{position:relative}
+  #universe-view{position:fixed}
   .toolbar{display:flex;gap:10px;padding:0 22px 20px;z-index:3;flex-wrap:wrap;position:absolute;left:0;right:0;bottom:0}
   .stage-hint{position:absolute;top:74px;left:50%;transform:translateX(-50%);z-index:2;
     font-size:12px;color:var(--muted);background:rgba(10,16,38,.5);padding:5px 14px;border-radius:20px;border:1px solid var(--panel-border)}
@@ -456,8 +456,8 @@ function makeLevelMaterial(level){
   const w=128,h=64,c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
   const g=ctx.createLinearGradient(0,0,0,h);
   if(level==='star'){ g.addColorStop(0,'#fff8d8');g.addColorStop(.5,'#ffd27f');g.addColorStop(1,'#e08a2e'); }
-  else if(level==='planet'){ g.addColorStop(0,'#0d3a6b');g.addColorStop(.5,'#2f7fa8');g.addColorStop(1,'#0d3a6b'); }
-  else if(level==='moon'){ g.addColorStop(0,'#8b93a4');g.addColorStop(.5,'#626c7d');g.addColorStop(1,'#8b93a4'); }
+  else if(level==='planet'){ g.addColorStop(0,'#4a86c8');g.addColorStop(.5,'#8cc4e8');g.addColorStop(1,'#2f6fa8'); }
+  else if(level==='moon'){ g.addColorStop(0,'#b8c0d0');g.addColorStop(.5,'#e0e6f0');g.addColorStop(1,'#8a94a8'); }
   else { g.addColorStop(0,'#2a1760');g.addColorStop(.5,'#6f4fd8');g.addColorStop(1,'#2a1760'); }
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   const palette = level==='planet'?['#3fa37f','#9fd8c8','#1f5f8f','#e8f4ff']:
@@ -533,7 +533,7 @@ function shade(entry){
   let canvas=orb.querySelector('canvas');
   if(!canvas){ canvas=document.createElement('canvas'); orb.append(canvas); }
   const projected=projectPoint(entry.x,entry.y,entry.z);
-  const size=entry.kind==='core' ? 40 : (focusedId===entry.id ? 200 : Math.max(28, Math.min(150, entry.size*2*projected.scale*mapGeometry().fit*zoom)));
+  const size=entry.kind==='core' ? 40 : Math.max(28, Math.min(150, Math.round(entry.size*2*projected.scale*mapGeometry().fit*zoom)));
   const phase=entry.phase + (reducedMotion.matches ? 0 : surfaceClock*(spinRate[entry.level]||(entry.kind==='galaxy'?.03:0)));
   const stamp=[size,Math.round(phase*40),orbitHeading.toFixed(2),orbitTilt.toFixed(2),flight.x.toFixed(0),flight.y.toFixed(0),flight.z.toFixed(0),flight.distance.toFixed(0)].join('/');
   if(canvas.dataset.light===stamp) return;
@@ -545,14 +545,14 @@ function shade(entry){
   const basis=cameraBasis(), eye=cameraPosition(basis);
   const view=unit3([eye[0]-entry.x, eye[1]-entry.y, eye[2]-entry.z]);
   const r=unit3(cross3(basis.down,view)), d=cross3(view,r);
-  const light=unit3([480-entry.x, 350-entry.y, -entry.z]);
-  const lx=dot3(light,r), ly=dot3(light,d), lz=dot3(light,view);
+  // 相机空间固定方向光（左上偏前），保证不同位置的球体受光一致
+  const lx=-0.55, ly=-0.45, lz=0.70;
   const {data:td,width,height}=mat;
   // 光照参数
   let ambient, rim, haze;
   if(entry.kind==='core'){ ambient=.95; rim=0; haze=.4; }
   else if(entry.kind==='galaxy'){ ambient=.55; rim=.1; haze=.35; }
-  else { ambient = entry.level==='star' ? 1 : (entry.shared ? .62 : .135); rim = entry.level==='star'?0:.13; haze=HAZE[entry.level]||.4; }
+  else { ambient = entry.level==='star' ? 1 : (entry.shared ? .62 : .22); rim = entry.level==='star'?0:.13; haze=HAZE[entry.level]||.4; }
   for(let j=0,i=0;j<out.length;j+=4,i+=3){
     const nx=normals[i],ny=normals[i+1],nz=normals[i+2];
     if(nz<0) continue;
@@ -594,24 +594,24 @@ function layoutUniverseBodies(){
   const personal=db.galaxies.find(g=>g.type==='personal');
   const others=db.galaxies.filter(g=>g.type!=='personal').sort((a,b)=>computeScore(b)-computeScore(a));
   const bodies=[];
-  if(personal) bodies.push({kind:'galaxy', item:personal, x:-300, y:0, z:0, size:96, level:'personal', phase:0});
+  if(personal) bodies.push({kind:'galaxy', item:personal, x:220, y:350, z:0, size:96, level:'personal', phase:0});
   others.forEach((g,i)=>{
     const t = others.length>1 ? i/(others.length-1) : 0;
-    bodies.push({kind:'galaxy', item:g, x:70+t*380, y:Math.sin(i*1.7)*160, z:Math.cos(i*1.3)*120-40, size:64-t*14, level:g.type, phase:hash01(g.id,42)*Math.PI*2});
+    bodies.push({kind:'galaxy', item:g, x:640+t*280, y:350+Math.sin(i*1.7)*120, z:Math.cos(i*1.3)*120-40, size:64-t*14, level:g.type, phase:hash01(g.id,42)*Math.PI*2});
   });
   return bodies;
 }
 function layoutGalaxyBodies(g){
   const planets=db.planets.filter(p=>p.galaxyId===g.id);
   const shared = g.type!=='personal';
-  const bodies=[{kind:'core', x:0,y:0,z:0, size:30, level:'core', phase:0}];
+  const bodies=[{kind:'core', x:480,y:350,z:0, size:30, level:'core', phase:0}];
   planets.forEach(p=>{
     const a=hash01(p.id,101)*Math.PI*2;
-    const rad=110+hash01(p.id,203)*230;
-    const y=(hash01(p.id,307)-.5)*190;
+    const rad=110+hash01(p.id,203)*200;
+    const y=350+(hash01(p.id,307)-.5)*170;
     const z=(hash01(p.id,409)-.5)*150;
     const size={star:56,planet:46,moon:30}[p.level]||40;
-    bodies.push({kind:'planet', id:p.id, item:p, x:Math.cos(a)*rad, y, z:Math.sin(a)*rad, size, level:p.level, shared, phase:hash01(p.id,42)*Math.PI*2});
+    bodies.push({kind:'planet', id:p.id, item:p, x:480+Math.cos(a)*rad, y, z:Math.sin(a)*rad, size, level:p.level, shared, phase:hash01(p.id,42)*Math.PI*2});
   });
   return bodies;
 }
@@ -871,6 +871,7 @@ function renderUniverse(){
   const bodies=layoutUniverseBodies();
   buildNodes(bodies);
   transform();
+  shadeAll();
 }
 
 /* ---------- 进入星系 ---------- */
@@ -896,6 +897,7 @@ function renderGalaxyView(g){
   const bodies=layoutGalaxyBodies(g);
   buildNodes(bodies);
   transform();
+  shadeAll();
 }
 
 /* ---------- 详情面板 ---------- */
