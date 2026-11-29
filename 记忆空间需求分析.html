@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记忆空间需求分析</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%23235f8c%27/%3E%3Cpath d=%27M9 9h14M9 16h14M9 23h9%27 stroke=%27white%27 stroke-width=%272%27/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light;font-family:'PingFang SC','Microsoft YaHei',system-ui,sans-serif;color:#263445;background:#f4f7fa;font-size:16px;line-height:1.75}
+*{box-sizing:border-box}body{margin:0}main{max-width:1080px;margin:0 auto;background:#fff;padding:24px 18px 60px}h1{font-size:30px;line-height:1.35;margin:8px 0 18px}h2{font-size:24px;line-height:1.4;border-bottom:1px solid #dce3eb;padding-bottom:12px;margin-top:42px}h3{font-size:20px;line-height:1.5}h4{font-size:18px}p,li,dd{overflow-wrap:anywhere}p{margin:12px 0}a{color:#1f5f94;text-decoration:underline;text-underline-offset:3px}a:focus-visible,.diagram-scroll:focus-visible{outline:3px solid #2870a5;outline-offset:3px}nav{background:#eef3f7;padding:14px 18px;margin:26px 0}nav ul{display:flex;gap:8px 24px;flex-wrap:wrap;list-style:none;padding:0;margin:0}nav a{display:inline-block;padding:8px 0}.muted{color:#5b6571;font-size:14px}.badge{display:inline-block;padding:1px 7px;font-size:14px;border:1px solid;border-radius:4px;white-space:nowrap}.confirmed{color:#235f8c;background:#eef5fb}.proposal{color:#875716;background:#fff7e8}.pending{color:#98493e;background:#fff0ee}.ref{font-size:14px}.original{border:1px solid #dce3eb;padding:14px 18px;margin:16px 0;white-space:pre-wrap}.requirement{border-top:2px solid #dce3eb;margin:26px 0;padding:8px 0 22px}dl{display:grid;grid-template-columns:1fr;gap:0;margin:16px 0}dt{font-weight:600;margin-top:10px}dd{margin:0}.acceptance{background:#f4f7fa;padding:12px 16px;margin:10px 0}.acceptance p{margin:5px 0}figure{margin:24px 0;border:1px solid #dce3eb;padding:14px;border-radius:8px}figure h3{margin:0 0 10px}figcaption{font-size:14px;margin-top:16px;color:#4b5866}.diagram-scroll{overflow-x:auto;width:100%;margin-top:20px;padding-bottom:12px}.flow{display:block;max-height:none}.flow text{font-family:'PingFang SC','Microsoft YaHei',system-ui,sans-serif;font-size:16px;fill:#263445}.flow .state{font-size:14px;fill:#566270}.wireframe{border:2px solid #8796a3;max-width:620px;margin:20px auto;padding:18px}.field{margin:18px 0}.field-value{border:1px solid #aeb9c6;padding:10px 12px;background:#f8fafc;margin-top:6px;overflow-wrap:anywhere}.actions{display:flex;gap:12px;flex-wrap:wrap}.actions span{border:1px solid #345c7d;color:#345c7d;padding:8px 16px}.source{border-top:1px solid #dce3eb;padding:12px 0}.source p{margin:5px 0}
+@media(min-width:768px){main{padding:40px 56px 72px}h1{font-size:36px}dl{grid-template-columns:110px minmax(0,1fr);gap:10px 16px}dt{margin:0}}
+@media print{body{background:#fff}main{max-width:none;padding:0}nav{display:none}h2,h3{break-after:avoid}a{color:inherit}figure{break-inside:avoid}.diagram-scroll{overflow:visible}.flow{width:100%!important;max-width:100%!important}p,li{orphans:3;widows:3}@page{size:A4;margin:18mm}}
+
+:root{--side:242px;--paper:#f1f4fb;--ink:#172440;scroll-behavior:smooth;background:var(--paper);color:var(--ink)}
+.sidebar{position:fixed;inset:0 auto 0 0;width:var(--side);overflow:auto;background:#101a32;color:#d1dbee;padding:21px 14px;scrollbar-width:thin}
+.sidebar a{text-decoration:none;color:inherit}
+.brand{display:flex;align-items:center;gap:10px;padding:8px 10px;font-size:20px;font-weight:700;color:#fff!important}
+.brand span{display:grid;place-items:center;width:31px;height:31px;border-radius:9px;background:#253761;color:#aecaff}
+.sidebar nav{background:none;padding:0;margin:19px 0}.sidebar nav ul{display:block}.navgroup{margin:0 0 17px}
+.navgroup>p{margin:0 10px 3px;color:#a9bbdc;font-size:12px;font-weight:700;letter-spacing:.10em}
+.sidebar nav a{display:block;padding:5px 10px;border-radius:7px;font-size:14px;line-height:1.5}
+.sidebar nav a:hover,.sidebar nav a[aria-current]{background:#26395e;color:#fff}
+.sidebar nav .subnav{margin:3px 0 4px 14px;padding-left:6px;border-left:1px solid #425578}.subnav a{font-size:12px!important}
+main{width:min(calc(100% - var(--side) - 42px),1020px);margin:0 auto 0 max(calc(var(--side) + 21px),calc((100% + var(--side) - 1020px)/2));padding:26px 0 64px;background:none}
+#overview{display:flex;flex-direction:column;padding:32px clamp(20px,5vw,50px);border-radius:19px;background:radial-gradient(ellipse at 93% 0%,#354b82,transparent 56%),#14213d;color:#edf3ff}
+#overview h1{margin:4px 0 8px;font-size:clamp(27px,4vw,46px);letter-spacing:-.025em}
+#overview .docstate{order:-1;align-self:flex-start;margin:0;color:#cfddff;background:#304571;border-radius:999px;padding:2px 12px;font-size:13px}
+#overview .muted{color:#ccd8ef;margin:4px 0}
+#overview .original{order:2;margin:10px 0 0;border-color:#5c6d92;border-radius:10px;font-size:14px;white-space:normal}
+summary{cursor:pointer;font-weight:700}
+main>section{background:#fff;border:1px solid #dce4f1;border-radius:15px;margin:16px 0;padding:19px clamp(16px,3vw,34px);min-width:0}
+main>section>h2{margin:0 0 12px}main>section>ul{padding-left:22px;margin:0}main li+li{margin-top:6px}
+.requirement{border:1px solid #d9e2ef;border-left:4px solid #576fac;border-radius:10px;padding:14px 19px;margin:15px 0}
+.requirement h3{margin:0 0 8px}.acceptance{border-radius:8px}figure{background:#fafbfe}section,article,header{scroll-margin-top:18px}
+@media(max-width:760px){:root{--side:132px;font-size:14px}.sidebar{padding:10px 5px}.brand{font-size:14px;padding:4px;gap:4px}.brand span{width:22px;height:22px}.sidebar nav{margin-top:12px}.sidebar nav a{font-size:12px;padding:5px 4px}.navgroup>p{margin-left:4px}.sidebar nav .subnav{margin-left:5px;padding-left:3px}main{width:calc(100% - var(--side) - 14px);margin-left:calc(var(--side) + 7px);padding-top:8px}#overview,main>section,.requirement{padding:10px}h2{font-size:19px}h3{font-size:16px}figure{padding:6px}figcaption{font-size:12px}}
+@media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}
+@media print{.sidebar{display:none}main{width:100%;margin:0;padding:0}#overview{background:white;color:#172440;padding:0}#overview .muted,#overview .docstate{color:#172440}main>section{border:0;padding:0}.requirement{border-width:1px}}
+.map ol,.branches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:8px 0}.map li,.branches>div{position:relative;border:1px solid #b8c9e6;border-radius:9px;padding:10px;background:#edf3ff;margin:0!important}.map span{display:block;font-size:13px}.map li:not(:last-child)::after{position:absolute;z-index:1;content:'→';right:-12px;top:30%;color:#334e84;font-weight:bold}.branches>div{background:#f4eefb}@media(max-width:650px){.map ol,.branches{grid-template-columns:1fr}.map li:not(:last-child)::after{content:'↓';right:10px;top:auto;bottom:-16px}}
+</style>
+</head>
+<body>
+<aside class="sidebar">
+<a class="brand" href="#overview">
+<span aria-hidden="true">✦</span>记忆空间</a>
+<nav aria-label="文档目录">
+<div class="navgroup">
+<p>产品概览</p>
+<ul>
+<li>
+<a href="#overview">需求概览</a>
+</li>
+<li>
+<a href="#users">谁会使用记忆空间</a>
+</li>
+<li>
+<a href="#scope">首版范围与后续扩展</a>
+</li>
+<li>
+<a href="#solution">用星系收纳，用星球记录</a>
+</li>
+</ul>
+</div>
+<div class="navgroup">
+<p>需求规格</p>
+<ul>
+<li>
+<a href="#requirements">功能与验收</a>
+<ul class="subnav">
+<li>
+<a href="#REQ-001">01 · 添加记忆星球</a>
+</li>
+<li>
+<a href="#REQ-002">02 · 回看与管理</a>
+</li>
+<li>
+<a href="#REQ-003">03 · 流星信件</a>
+</li>
+<li>
+<a href="#REQ-004">04 · 公共星系共建</a>
+</li>
+<li>
+<a href="#REQ-005">05 · 大爆炸与个人星系</a>
+</li>
+<li>
+<a href="#REQ-006">06 · 彗星倒数日</a>
+</li>
+<li>
+<a href="#REQ-007">07 · 星球等级</a>
+</li>
+<li>
+<a href="#REQ-008">08 · Web 与 App</a>
+</li>
+<li>
+<a href="#REQ-009">09 · 星系空间布局</a>
+</li>
+<li>
+<a href="#REQ-010">10 · 好友星系</a>
+</li>
+</ul>
+</li>
+<li>
+<a href="#rules">点亮、封存、布局与共建</a>
+</li>
+<li>
+<a href="#data">记忆、信件、星系与共享数据</a>
+</li>
+<li>
+<a href="#quality">可读性、隐私与失败恢复</a>
+</li>
+</ul>
+</div>
+<div class="navgroup">
+<p>评审与验证</p>
+<ul>
+<li>
+<a href="#rollout">试用与衡量</a>
+</li>
+<li>
+<a href="#risks">优先验证的风险</a>
+</li>
+<li>
+<a href="#questions">评审需要决定什么</a>
+</li>
+<li>
+<a href="#sources">信息来源</a>
+</li>
+</ul>
+</div>
+</nav>
+</aside>
+<main>
+<header id="overview">
+<h1>记忆空间需求分析</h1>
+<p class="docstate">探索草稿</p>
+<p class="muted">蓝色为已确认，棕色为建议，红色为待确认。建议与示意不代表已批准方案。</p>
+<details class="original">
+<summary>查看需求原话</summary>
+<p>记忆空间，以星空为主体，然后星球为记忆节点进行上传信息记录，组成星图，然后可以设置流星设置可开启的时间作为给未来的自己写的信等一些常见的功能还有后续的进一步开发空间，单人点亮星球记忆是一版暗一版的，后面比如升级服务情侣空间，双人共同搭建的星空区域，星球就是完全亮的</p>
+<p>细化修改方案：面向经常保存生活记忆人群，如情侣，好友。记录方式为文字，图片。网页视觉效果如下：首次进入由宇宙大爆炸生成空旷宇宙空间，其中只包含可交互的个人星系，后续可添加公共星系供双/多人编辑，添加好友后出现好友星系。星系空间关系：个人星系在左侧近端较大，公共/好友星系在右侧，根据交互频率由近到远散布。进入星系后可添加记忆星球。</p>
+</details>
+<p>以「宇宙 → 星系 → 记忆星球」层级收纳个人与共有的回忆：首次进入由宇宙大爆炸生成空旷宇宙与可交互的个人星系，进入星系后添加承载文字、图片的记忆星球，用流星寄出定时开启的信。个人星系在左侧近端较大，公共/好友星系在右侧按交互频率由近到远散布。产品按 Web → App 迭代。文中「已确认」仅表示原话明确提出的构想，实施规则仍供评审。</p>
+</header>
+<section id="users">
+<h2>谁会使用记忆空间</h2>
+<ul>
+<li>
+<span class="badge confirmed">已确认</span> 原话提出个人记录、未来的自己读信，以及情侣共同搭建星空三种场景。 <a class="ref" href="#source-SRC-001">[SRC-001]</a>
+</li>
+<li>
+<span class="badge confirmed">已确认</span> 细化方案明确面向经常保存生活记忆的人群，如情侣、好友；记录方式为文字和图片。 <a class="ref" href="#source-SRC-003">[SRC-003]</a>
+</li>
+<li>
+<span class="badge proposal">建议</span> 个人想留下一段经历时进入个人星系添加记忆星球；情侣或好友通过公共星系共同编辑、通过好友星系互访；写信者希望正文到指定时间才可读。 </li>
+<li>
+<span class="badge pending">待确认</span> 目标人群的现有记录方式、使用频率及是否已有产品载体尚未提供；好友关系如何建立（邀请、好友码或通讯录）待确认。 </li>
+</ul>
+</section>
+<section id="scope">
+<h2>首版范围与后续扩展</h2>
+<ul>
+<li>
+<span class="badge confirmed">已确认</span> 以星空为主体，星球承载上传的记忆并组成星图。流星承载写给未来自己的信，可设置开启时间。情侣空间是后续升级方向，共建区域的星球完全亮。 <a class="ref" href="#source-SRC-001">[SRC-001]</a>
+</li>
+<li>
+<span class="badge confirmed">已确认</span> 采用「宇宙 → 星系 → 记忆星球」层级：首次进入由宇宙大爆炸生成空旷宇宙，只含可交互的个人星系；后续可添加公共星系供双/多人编辑，添加好友后出现好友星系；个人星系在左侧近端较大，公共/好友星系在右侧按交互频率由近到远散布；进入星系后可添加记忆星球。 <a class="ref" href="#source-SRC-003">[SRC-003]</a>
+</li>
+<li>
+<span class="badge proposal">建议</span> 首版候选为首次初始化（大爆炸生成个人星系）、个人星系内添加/回看/管理记忆星球、流星封存与开启。搜索与筛选列为下一轮候选。倒数日提醒属于已提出的功能方向，首版是否上线待确认。 </li>
+<li>
+<span class="badge proposal">建议</span> 后续探索公共星系（双/多人编辑）、好友星系、按时间回顾、星座分组和个人导出。公开星图和陌生人互动暂不列入首版提案。 </li>
+</ul>
+</section>
+<section id="solution">
+<h2>用星系收纳，用星球记录</h2>
+<ul>
+<li>
+<span class="badge proposal">建议</span> 宇宙是顶层空间，星系是分区（个人／公共／好友），记忆星球在星系内。首次进入由宇宙大爆炸生成空旷宇宙与个人星系；个人星系在左侧近端较大；公共/好友星系在右侧按交互频率由近到远散布。进入星系后新建记忆星球，填写文字与图片。 </li>
+<li>
+<span class="badge proposal">建议</span> 星球保存成功后出现在所在星系，封存的流星显示开启时间和可读状态。星球与流星都提供列表入口，便于查找和键盘操作。 </li>
+<li>
+<span class="badge pending">待确认</span> 原话“一版暗一版亮”存在歧义。草稿按“一半暗、一半亮”绘制，须确认是同一星球的半亮样式，还是两个版本或两种状态。 </li>
+</ul>
+<figure class="map">
+<h3>从宇宙大爆炸到星系与记忆星球</h3>
+<ol>
+<li>
+<strong>宇宙大爆炸</strong>
+<span>首次进入生成空旷宇宙与个人星系</span>
+</li>
+<li>
+<strong>个人星系</strong>
+<span>左侧近端较大，进入后添加记忆星球</span>
+</li>
+<li>
+<strong>记忆星球</strong>
+<span>选择星球等级，保存文字与图片</span>
+</li>
+</ol>
+<div class="branches">
+<div>
+<strong>☄ 公共星系</strong>
+<span>双/多人共同编辑</span>
+</div>
+<div>
+<strong>✦ 好友星系</strong>
+<span>添加好友后出现</span>
+</div>
+<div>
+<strong>◎ 流星 / 彗星</strong>
+<span>未来信件 · 周期倒数</span>
+</div>
+</div>
+<figcaption>关联 REQ-001、REQ-004、REQ-005、REQ-009、REQ-010。连线表示建议的首次初始化顺序；三类星系各自承载个人记忆、多人共建与好友互访。</figcaption>
+</figure>
+<figure aria-label="宇宙与星系空间布局低保真示意">
+<h3>宇宙与星系空间布局 · 低保真示意 · 建议</h3>
+<svg viewBox="0 0 680 380" role="img" aria-label="个人星系在左侧近端较大，公共与好友星系在右侧按交互频率由近到远散布" style="width:100%;height:auto;display:block">
+<rect width="680" height="380" rx="23" fill="#101935"/>
+<g fill="#a7badf">
+<circle cx="17" cy="22" r="1.6" opacity=".55"/>
+<circle cx="154" cy="60" r="0.8" opacity=".5"/>
+<circle cx="291" cy="120" r="0.8" opacity=".5"/>
+<circle cx="428" cy="290" r="0.8" opacity=".5"/>
+<circle cx="565" cy="45" r="1.6" opacity=".5"/>
+<circle cx="60" cy="250" r="0.8" opacity=".5"/>
+<circle cx="197" cy="300" r="0.8" opacity=".5"/>
+<circle cx="334" cy="200" r="0.8" opacity=".5"/>
+<circle cx="471" cy="150" r="1.6" opacity=".5"/>
+<circle cx="608" cy="230" r="0.8" opacity=".5"/>
+<circle cx="103" cy="150" r="0.8" opacity=".5"/>
+<circle cx="240" cy="40" r="0.8" opacity=".5"/>
+<circle cx="377" cy="80" r="1.6" opacity=".5"/>
+<circle cx="514" cy="330" r="0.8" opacity=".5"/>
+<circle cx="651" cy="120" r="0.8" opacity=".5"/>
+<circle cx="146" cy="330" r="0.8" opacity=".5"/>
+<circle cx="283" cy="260" r="1.6" opacity=".5"/>
+<circle cx="420" cy="40" r="0.8" opacity=".5"/>
+<circle cx="557" cy="180" r="0.8" opacity=".5"/>
+<circle cx="52" cy="90" r="0.8" opacity=".5"/>
+</g>
+<g transform="translate(150,185)">
+<ellipse rx="86" ry="30" fill="none" stroke="#6c83b0" stroke-width="1.5" transform="rotate(-18)" opacity=".7"/>
+<ellipse rx="86" ry="30" fill="none" stroke="#6c83b0" stroke-width="1.5" transform="rotate(24)" opacity=".5"/>
+<ellipse rx="86" ry="30" fill="none" stroke="#6c83b0" stroke-width="1.5" transform="rotate(66)" opacity=".5"/>
+<circle r="20" fill="#ffd891"/>
+<circle r="30" fill="none" stroke="#ffd891" opacity=".4"/>
+</g>
+<g transform="translate(430,130)">
+<ellipse rx="48" ry="17" fill="none" stroke="#8fa3cf" stroke-width="1.3" transform="rotate(-16)" opacity=".6"/>
+<ellipse rx="48" ry="17" fill="none" stroke="#8fa3cf" stroke-width="1.3" transform="rotate(48)" opacity=".4"/>
+<circle r="12" fill="#cfe0ff"/>
+</g>
+<g transform="translate(545,280)" opacity=".8">
+<ellipse rx="32" ry="11" fill="none" stroke="#7c90b8" stroke-width="1.1" transform="rotate(-14)" opacity=".5"/>
+<ellipse rx="32" ry="11" fill="none" stroke="#7c90b8" stroke-width="1.1" transform="rotate(50)" opacity=".35"/>
+<circle r="8" fill="#b9c8ea"/>
+</g>
+<g fill="#f3f6ff" text-anchor="middle">
+<text x="150" y="252" font-size="20" font-weight="bold">个人星系</text>
+<text x="150" y="278" font-size="14" opacity=".85">左侧近端 · 较大</text>
+<text x="430" y="90" font-size="16" font-weight="bold">公共星系</text>
+<text x="430" y="112" font-size="13" opacity=".8">双/多人编辑</text>
+<text x="545" y="330" font-size="14" font-weight="bold">好友星系</text>
+<text x="545" y="350" font-size="12" opacity=".75">添加好友后出现</text>
+</g>
+<defs>
+<marker id="arrow-space" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 0L10 5L0 10Z" fill="#5c6d92"/>
+</marker>
+</defs>
+<path d="M330 352 H630" stroke="#5c6d92" stroke-width="1.5" marker-end="url(#arrow-space)"/>
+<text x="342" y="347" fill="#a9bbdc" font-size="13" text-anchor="start">近 · 交互频率高</text>
+<text x="628" y="347" fill="#a9bbdc" font-size="13" text-anchor="end">远 · 交互频率低</text>
+<text x="480" y="370" fill="#7c8db4" font-size="12" text-anchor="middle">公共/好友星系按交互频率由近到远散布</text>
+</svg>
+<figcaption>关联 REQ-005、REQ-009、REQ-010。个人星系固定在左侧近端较大；公共/好友星系位于右侧，交互频率越高越靠近观察者（位置越近、越大），频率降低则后移。散布方向与距离计算待评审。</figcaption>
+</figure>
+<figure id="planet-flow">
+<h3>进入星系添加记忆星球与失败恢复</h3>
+<span class="badge proposal">建议</span> <div class="diagram-scroll" tabindex="0" aria-label="流程图，可横向滚动">
+<svg class="flow" role="img" aria-labelledby="title-planet-flow" viewBox="0 0 776 912" style="width:776px;max-width:none">
+<title id="title-planet-flow">进入星系添加记忆星球与失败恢复</title>
+<defs>
+<marker id="arrow-planet-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10Z" fill="#345c7d"/>
+</marker>
+</defs>
+<path d="M162 118V215" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-planet-flow)"/>
+<text x="178" y="143">新建记忆星球（建议）</text>
+<path d="M162 304V401" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-planet-flow)"/>
+<text x="178" y="329">确认保存（建议）</text>
+<path d="M162 490V587" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-planet-flow)"/>
+<text x="178" y="515">保存成功（建议）</text>
+<path d="M302 447.0H342V819.0H306" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-planet-flow)"/>
+<rect x="350" y="613.0" width="192" height="32" fill="#fff"/>
+<text x="354" y="633.0">提交失败（建议）</text>
+<path d="M302 819.0H550V261.0H306" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-planet-flow)"/>
+<rect x="558" y="520.0" width="192" height="32" fill="#fff"/>
+<text x="562" y="540.0">修正或重试（建议）</text>
+<rect x="22" y="32" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="61">进入个人星系</text>
+<text x="38" y="103" class="state">建议</text>
+<rect x="22" y="218" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="247">填写文字与图片记忆</text>
+<text x="38" y="289" class="state">建议</text>
+<rect x="22" y="404" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="433">提交保存</text>
+<text x="38" y="475" class="state">建议</text>
+<rect x="22" y="590" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="619">记忆星球点亮并可回看</text>
+<text x="38" y="661" class="state">建议</text>
+<rect x="22" y="776" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="805">保留输入与失败提示</text>
+<text x="38" y="847" class="state">建议</text>
+</svg>
+</div>
+<figcaption>保存成功才点亮星球。失败时回到原记录，避免把一次回忆建成两颗星球。进入个人星系的前置为首次进入时由大爆炸生成（见 REQ-005）。 关联：<a href="#REQ-001">REQ-001</a>, <a href="#REQ-002">REQ-002</a>, <a href="#REQ-005">REQ-005</a>
+</figcaption>
+</figure>
+<figure id="letter-flow">
+<h3>流星封存与开启状态</h3>
+<span class="badge proposal">建议</span> <div class="diagram-scroll" tabindex="0" aria-label="流程图，可横向滚动">
+<svg class="flow" role="img" aria-labelledby="title-letter-flow" viewBox="0 0 480 726" style="width:480px;max-width:none">
+<title id="title-letter-flow">流星封存与开启状态</title>
+<defs>
+<marker id="arrow-letter-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10Z" fill="#345c7d"/>
+</marker>
+</defs>
+<path d="M162 118V215" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-letter-flow)"/>
+<text x="178" y="143">校验通过并保存（建议）</text>
+<path d="M162 304V401" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-letter-flow)"/>
+<text x="178" y="329">到达开启时刻（建议）</text>
+<path d="M162 490V587" fill="none" stroke="#345c7d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-letter-flow)"/>
+<text x="178" y="515">本人点击开启（建议）</text>
+<rect x="22" y="32" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="61">写信并设置时间</text>
+<text x="38" y="103" class="state">建议</text>
+<rect x="22" y="218" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="247">已封存</text>
+<text x="38" y="289" class="state">建议</text>
+<rect x="22" y="404" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="433">可开启</text>
+<text x="38" y="475" class="state">建议</text>
+<rect x="22" y="590" width="280" height="86" rx="8" fill="#fff7e8" stroke="#8796a3"/>
+<text x="38" y="619">本人阅读原信</text>
+<text x="38" y="661" class="state">建议</text>
+</svg>
+</div>
+<figcaption>同一颗流星在到期前只展示状态。到达开启时刻后，仍需本人操作并通过权限校验。 关联：<a href="#REQ-003">REQ-003</a>
+</figcaption>
+</figure>
+</section>
+<section id="requirements">
+<h2>功能与验收</h2>
+<article class="requirement" id="REQ-001">
+<h3>REQ-001 进入星系并添加记忆星球</h3>
+<span class="badge proposal">建议</span> <p>优先级：P0 <span class="badge proposal">建议</span>
+<br>检验文字与图片记忆能否保存并出现在所在星系。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>个人记录者</dd>
+<dt>前提</dt>
+<dd>拥有已初始化的个人星系。</dd>
+<dt>触发操作</dt>
+<dd>进入星系后新建记忆星球，填写文字与图片并保存。</dd>
+<dt>系统响应</dt>
+<dd>显示保存状态，成功后在该星系内点亮记忆星球。</dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>文字和图片至少有一项（建议）。</li>
+<li>首颗记忆星球固定为恒星（见 REQ-005、REQ-007）。</li>
+<li>半亮作为待确认的视觉解释，示意中同时标识「个人」。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>上传或保存失败时保留本次输入，允许重试且不新增重复星球。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 输入有效且上传成功</p>
+<p>
+<strong>当</strong> 用户保存并返回星系</p>
+<p>
+<strong>则</strong> 同一星球出现一次，详情能读取已保存内容。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 附件上传中断</p>
+<p>
+<strong>当</strong> 用户重试并保存成功</p>
+<p>
+<strong>则</strong> 保留输入，最终只出现一颗星球。</p>
+</div>
+</article>
+<article class="requirement" id="REQ-002">
+<h3>REQ-002 从宇宙与星系回看与管理记忆</h3>
+<span class="badge proposal">建议</span> <p>优先级：P1 <span class="badge proposal">建议</span>
+<br>让已有记忆可找回和修订。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>记忆星球所有者</dd>
+<dt>前提</dt>
+<dd>拥有可访问的星系。</dd>
+<dt>触发操作</dt>
+<dd>在宇宙或星系内打开列表或选择星球，查看、编辑或删除。</dd>
+<dt>系统响应</dt>
+<dd>展示详情或操作反馈，成功删除后从星系与列表移除。</dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>删除前提示影响，取消后保留。</li>
+<li>列表与星系访问同一记录。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>空星系给出创建入口。加载失败时允许重试。无权限或已删除时不返回内容。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 已有一颗记忆星球</p>
+<p>
+<strong>当</strong> 用户从列表打开并修改标题</p>
+<p>
+<strong>则</strong> 刷新后详情和星系显示新标题。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 存在一个历史详情链接</p>
+<p>
+<strong>当</strong> 所有者确认删除后再打开链接</p>
+<p>
+<strong>则</strong> 星系和列表均无该星球，链接无法读取正文或附件。</p>
+</div>
+</article>
+<article class="requirement" id="REQ-003">
+<h3>REQ-003 封存流星并到期读信</h3>
+<span class="badge proposal">建议</span> <p>优先级：P0 <span class="badge proposal">建议</span>
+<br>验证写给未来的体验及时间边界。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>写信者与未来的本人</dd>
+<dt>前提</dt>
+<dd>拥有个人星系。</dd>
+<dt>触发操作</dt>
+<dd>写信、选开启时间并封存，之后从流星入口尝试阅读。</dd>
+<dt>系统响应</dt>
+<dd>按权限定时开放正文，到期可手动开启。</dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>封存成功后显示开启时间与时区。</li>
+<li>以服务端时间判断，到达该时刻且本人有权限即可开启。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>信息缺失、时间已过或保存失败时保留输入并提示修正或重试。未到期只显示允许公开给本人的状态和时间。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 流星已封存且尚未到期</p>
+<p>
+<strong>当</strong> 本人打开详情或调整设备时钟后刷新</p>
+<p>
+<strong>则</strong> 仍只显示状态与开启时间，响应无正文。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 服务端时间恰好到达开启时刻</p>
+<p>
+<strong>当</strong> 有权限的本人点击开启</p>
+<p>
+<strong>则</strong> 显示原信内容，再次打开仍可读。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 流星已经到期</p>
+<p>
+<strong>当</strong> 其他人用历史链接尝试读取</p>
+<p>
+<strong>则</strong> 无法看到正文。</p>
+</div>
+<p>
+<span class="badge confirmed">已确认</span> 流星到达开启时间后，可阅读状态使用与之前不同的颜色。<a href="#source-SRC-002">[SRC-002]</a>
+</p>
+<p>
+<span class="badge proposal">建议</span> 同时展示「已封存」或「可阅读」文字。给定同一封信尚未到期与恰好到期两个状态，当刷新星系，则颜色和状态文字同时切换，到期前正文仍不可读。</p>
+</article>
+<article class="requirement" id="REQ-004">
+<h3>REQ-004 建立公共星系并多人共同编辑</h3>
+<span class="badge proposal">建议</span> <p>优先级：P1 <span class="badge proposal">建议</span>
+<br>多人共建依赖成员权限及退出规则。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>发起方与受邀成员（情侣、好友等多方）</dd>
+<dt>前提</dt>
+<dd>建议各方以可区分的身份配对，并在加入前看到共享规则。</dd>
+<dt>触发操作</dt>
+<dd>发起方创建公共星系并邀请，成员加入后共同记录。</dd>
+<dt>系统响应</dt>
+<dd>创建唯一公共星系并允许双/多人编辑；配对成功时自动创建连接各方星系的特殊星球。</dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>个人星系独立，共享内容由成员主动创建或选入。</li>
+<li>公共星系共建星球全亮。是否要求各方分别提交贡献才触发全亮，仍待确认。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>邀请撤回后提示无法加入。退出后撤销访问；保留哪些内容待确认。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 双方已加入且采用多人贡献规则</p>
+<p>
+<strong>当</strong> 另一位成员成功提交贡献</p>
+<p>
+<strong>则</strong> 同一星球呈现全亮和「共建」标记。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 成员已退出</p>
+<p>
+<strong>当</strong> 该成员尝试打开历史共享链接</p>
+<p>
+<strong>则</strong> 访问被拒绝，页面不返回共享内容。</p>
+</div>
+<p>
+<span class="badge confirmed">已确认</span> 双方输入相同密码创建唯一情侣空间，配对成功时自动生成特殊星球，连接双方对应星空。<a href="#source-SRC-002">[SRC-002]</a>
+</p>
+<p>
+<span class="badge confirmed">已确认</span> 后续可添加公共星系供双/多人编辑。<a href="#source-SRC-003">[SRC-003]</a>
+</p>
+<p>
+<span class="badge proposal">建议</span> 配对时校验是不同用户。密码不匹配或有第三人撞码时不建立关系。重复提交或双方同时提交，只创建一个空间和一颗连接星球。建议配对码不记录明文，限制尝试并可失效。</p>
+<p>
+<span class="badge pending">待确认</span> 「唯一」按成员组合还是每个账号只能加入一个公共星系计算。邀请或密码如何交换、是否有有效期、退出后可否重新加入，以及自动连接星球的归属待确认。多人（超过两人）编辑的权限粒度待确认。</p>
+<div class="acceptance">
+<strong>补充验收</strong>
+<p>给定多名符合资格的成员分别加入，当配对成功后各成员刷新个人星系，则同一公共星系可访问，各星系均显示通向它的特殊连接星球。</p>
+<p>给定密码不同或提交重复，当系统处理请求，则不同密码不创建公共星系，成功请求重复提交也不会额外创建公共星系或连接星球。</p>
+</div>
+</article>
+<article class="requirement" id="REQ-005">
+<h3>REQ-005 首次进入由宇宙大爆炸生成个人星系</h3>
+<span class="badge confirmed">已确认</span> <p>优先级：P0 <span class="badge proposal">建议</span>
+<br>验证首次进入的初始化与个人星系入口。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>个人记录者</dd>
+<dt>前提</dt>
+<dd>尚未初始化个人空间。</dd>
+<dt>触发操作</dt>
+<dd>首次进入产品。</dd>
+<dt>系统响应</dt>
+<dd>由宇宙大爆炸生成空旷宇宙空间，其中只包含一个可交互的个人星系。</dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>首次创建星空时，从点击宇宙大爆炸的奇点开始。<a href="#source-SRC-002">[SRC-002]</a></li>
+<li>进入个人星系后添加的第一颗记忆星球固定为恒星，是特殊记忆节点。<a href="#source-SRC-002">[SRC-002]</a></li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>首次初始化中断时允许重试，不重复生成多个个人星系。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 个人空间尚未初始化</p>
+<p>
+<strong>当</strong> 用户首次进入并完成初始化</p>
+<p>
+<strong>则</strong> 出现一个空旷宇宙和一个可交互的个人星系，进入后首颗记忆星球标识为特殊节点恒星。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 首次初始化因网络中断结果未知</p>
+<p>
+<strong>当</strong> 用户重试同一初始化</p>
+<p>
+<strong>则</strong> 只生成一个个人星系，不出现重复空间。</p>
+</div>
+<p>
+<span class="badge pending">待确认</span> 恒星记忆是否允许跳过、删除后如何呈现、是否允许日后再创建普通恒星。</p>
+</article>
+<article class="requirement" id="REQ-006">
+<h3>REQ-006 设置彗星倒数日和提醒</h3>
+<span class="badge confirmed">已确认</span> <p>优先级：P2 <span class="badge proposal">建议</span>
+<br>倒数日与提醒依赖周期规则与渠道权限。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>个人记录者</dd>
+<dt>前提</dt>
+<dd>拥有个人星系。</dd>
+<dt>触发操作</dt>
+<dd>填写事件名称与目标日期，可选重复规则和提醒开关。</dd>
+<dt>系统响应</dt>
+<dd>以类似哈雷彗星的周期性天体呈现倒数日，具备提醒能力。<a href="#source-SRC-002">[SRC-002]</a></dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>彗星显示距下次发生的时间，到期后按已设周期计算下次日期。</li>
+<li>提醒未授权时仍可查看倒数。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>保存失败时保留设置。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 一个启用重复规则的倒数日</p>
+<p>
+<strong>当</strong> 本次到期后进入下一周期</p>
+<p>
+<strong>则</strong> 彗星显示下一次日期和对应倒数。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 提醒已开启且渠道有权限</p>
+<p>
+<strong>当</strong> 到达提醒时刻</p>
+<p>
+<strong>则</strong> 产生一次该事件该周期的提醒；关闭后后续周期停止提醒。</p>
+</div>
+<p>
+<span class="badge pending">待确认</span> 是否支持一次性事件、周期单位、时区与闰日处理、提前量、渠道，以及 Web 首版是否上线提醒。哈雷彗星是表现参考。</p>
+</article>
+<article class="requirement" id="REQ-007">
+<h3>REQ-007 为记忆选择星球等级</h3>
+<span class="badge confirmed">已确认</span> <p>优先级：P2 <span class="badge proposal">建议</span>
+<br>等级映射与首颗恒星规则需评审。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>个人记录者</dd>
+<dt>前提</dt>
+<dd>正在创建记忆星球。</dd>
+<dt>触发操作</dt>
+<dd>保存前选择一个已确认映射的星球等级。</dd>
+<dt>系统响应</dt>
+<dd>等级对应现实天体，保存后在星系及详情中显示。</dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>首颗记忆星球固定为恒星。<a href="#source-SRC-002">[SRC-002]</a></li>
+<li>从第二颗星球起，在保存前展示等级、天体示意与说明，由用户选择。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>等级映射缺失时提示并阻止保存。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 用户正在创建普通记忆节点</p>
+<p>
+<strong>当</strong> 选择一个已确认映射的等级并保存</p>
+<p>
+<strong>则</strong> 星系和详情显示一致的天体类型。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 正在创建首颗星球</p>
+<p>
+<strong>当</strong> 用户尝试选择其他类型</p>
+<p>
+<strong>则</strong> 首颗星球仍固定为恒星。</p>
+</div>
+<p>
+<span class="badge pending">待确认</span> 这里的「等级」对应天体类别、尺度还是产品层级，映射表及改级规则待确认。「恒星」保留为首颗特殊节点。</p>
+</article>
+<article class="requirement" id="REQ-008">
+<h3>REQ-008 从 Web 迭代到 App 与付费服务</h3>
+<span class="badge confirmed">已确认</span> <p>优先级：P2 <span class="badge proposal">建议</span>
+<br>权限、沉淀与付费边界需评审。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>App 用户</dd>
+<dt>前提</dt>
+<dd>产品按 Web → App 迭代。<a href="#source-SRC-002">[SRC-002]</a></dd>
+<dt>触发操作</dt>
+<dd>下载 App 后使用基础功能，或开通付费服务。</dd>
+<dt>系统响应</dt>
+<dd>App 下载后具备基础功能，用户可付费开通相关服务；后期可借助工具与 App 授权沉淀记忆。<a href="#source-SRC-002">[SRC-002]</a></dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>Web 优先验证星空创建、文字与图片记忆。App 优先复用基础记录，并将自动沉淀设为主动开启的选项。</li>
+<li>按用途申请权限，拒绝或撤销后仍可手动记录；付费只解锁对应权益。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>支付中断时不显示已开通，可再次查询。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> App 用户未付费且拒绝可选权限</p>
+<p>
+<strong>当</strong> 其新建个人记忆</p>
+<p>
+<strong>则</strong> 仍可以使用约定的基础功能。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 用户开通某项服务</p>
+<p>
+<strong>当</strong> App 刷新权益</p>
+<p>
+<strong>则</strong> 对应服务可用；支付中断时不显示已开通。</p>
+</div>
+<p>
+<span class="badge pending">待确认</span> App 平台、实现工具、权限用途与数据来源、跨端同步范围、免费和付费边界、定价方式。公共/好友星系是否属于付费权益待确认。</p>
+</article>
+<article class="requirement" id="REQ-009">
+<h3>REQ-009 按交互频率布局星系</h3>
+<span class="badge confirmed">已确认</span> <p>优先级：P1 <span class="badge proposal">建议</span>
+<br>星系空间关系与交互频率口径需评审。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>所有用户</dd>
+<dt>前提</dt>
+<dd>宇宙中存在个人星系与至少一个公共/好友星系。</dd>
+<dt>触发操作</dt>
+<dd>打开宇宙空间。</dd>
+<dt>系统响应</dt>
+<dd>个人星系在左侧近端较大；公共/好友星系在右侧，根据交互频率由近到远散布。<a href="#source-SRC-003">[SRC-003]</a></dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>个人星系固定在左侧近端且较大。</li>
+<li>交互频率越高，星系位置越近、越醒目；频率降低则后移。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>频率数据缺失时按默认距离布局，不阻塞进入。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 两个公共/好友星系交互频率不同</p>
+<p>
+<strong>当</strong> 用户打开宇宙空间</p>
+<p>
+<strong>则</strong> 频率高的星系比频率低的更靠近个人星系一侧、更大更醒目。</p>
+</div>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 某星系的交互频率下降</p>
+<p>
+<strong>当</strong> 布局更新</p>
+<p>
+<strong>则</strong> 该星系后移，位置变化可被观察。</p>
+</div>
+<p>
+<span class="badge pending">待确认</span> 交互频率如何计算（打开次数、编辑次数或最近访问时间）、更新时机、位置与大小映射算法，以及星系数量规模上限。</p>
+</article>
+<article class="requirement" id="REQ-010">
+<h3>REQ-010 添加好友后出现好友星系</h3>
+<span class="badge confirmed">已确认</span> <p>优先级：P2 <span class="badge proposal">建议</span>
+<br>好友关系建立机制待确认。</p>
+<dl>
+<dt>使用角色</dt>
+<dd>双方好友</dd>
+<dt>前提</dt>
+<dd>双方已建立好友关系。</dd>
+<dt>触发操作</dt>
+<dd>添加好友并建立关系。</dd>
+<dt>系统响应</dt>
+<dd>添加好友后出现好友星系，按交互频率参与右侧布局。<a href="#source-SRC-003">[SRC-003]</a></dd>
+</dl>
+<h4>业务规则</h4>
+<ul>
+<li>好友星系与公共星系区分：好友星系来自好友关系，公共星系来自主动共建。</li>
+</ul>
+<h4>异常与恢复</h4>
+<ul>
+<li>好友关系解除后，好友星系如何处理待确认。</li>
+</ul>
+<h4>验收标准</h4>
+<div class="acceptance">
+<p>
+<strong>给定</strong> 用户成功添加一位好友</p>
+<p>
+<strong>当</strong> 双方刷新宇宙空间</p>
+<p>
+<strong>则</strong> 各自宇宙中出现该好友对应的好友星系。</p>
+</div>
+<p>
+<span class="badge pending">待确认</span> 好友关系通过邀请、好友码还是通讯录建立，是否双向确认，解除后星系与共享内容的处置，以及与公共星系编辑权限的差异。</p>
+</article>
+</section>
+<section id="rules">
+<h2>点亮、封存、布局与共建</h2>
+<ul>
+<li>
+<span class="badge proposal">建议</span> 个人星球在保存成功后点亮。草稿用半亮表达个人记录，不用亮度表达记录价值。共同星球呈现全亮。建议同时显示文字标记，具体点亮时机待确认。 </li>
+<li>
+<span class="badge proposal">建议</span> 流星分为草稿、已封存和可开启。建议封存前可编辑，封存后仅在到期且仍有访问权时读取正文。到期后手动开启，可再次阅读。 </li>
+<li>
+<span class="badge proposal">建议</span> 星系布局遵循「个人星系左侧近端较大，公共/好友星系右侧按交互频率由近到远散布」。布局更新应平滑、可预测，不因频率波动频繁跳动。 </li>
+<li>
+<span class="badge pending">待确认</span> 封存后能否撤销、改期或提前开启；完全点亮由共同贡献还是共建区域归属触发；交互频率口径与布局算法，均待确认。 </li>
+</ul>
+</section>
+<section id="data">
+<h2>记忆、信件、星系与共享数据</h2>
+<ul>
+<li>
+<span class="badge proposal">建议</span> 星球标题为必填文本，文字和图片至少填写一项（建议）。标题和正文默认空白。图片格式、数量及大小限制待确认，校验失败时指出具体文件和原因。 </li>
+<li>
+<span class="badge proposal">建议</span> 流星正文为必填文本，默认空白。开启时间为必填日期时间，需晚于封存时刻，并显示所用时区。时间默认未选，缺失或无效时提示修正。服务端按同一时刻判断，设备改时间或跨时区不改变可开启时刻。 </li>
+<li>
+<span class="badge proposal">建议</span> 星系记录类型（个人／公共／好友）、成员与好友关系、交互频率计数作为结构数据维护。个人记录及流星默认仅本人可见。公共星系通过配对/邀请建立，个人内容须主动选择才可进入公共星系。退出后撤销共享访问。审计仅记操作、时间、对象标识和结果，不记录正文或附件内容。 </li>
+<li>
+<span class="badge pending">待确认</span> 保存期限、回收站、彻底删除和备份清除时限待定。共建内容署名、所有权与退出后留存规则待双方权益评审。好友关系与交互频率的存储口径待确认。 </li>
+</ul>
+</section>
+<section id="quality">
+<h2>可读性、隐私与失败恢复</h2>
+<ul>
+<li>
+<span class="badge proposal">建议</span> 星球亮度同时配文字或图标，流星动画可关闭。上传显示进度并可重试。访问校验覆盖详情、附件及历史链接。建议未到期正文不进入客户端响应、预览和通知。 </li>
+<li>
+<span class="badge proposal">建议</span> 宇宙大爆炸与星系布局动画提供「减少动态」选项；星系布局在窄屏可平铺为列表，避免遮挡。 </li>
+<li>
+<span class="badge pending">待确认</span> 首发平台、星系与星球规模、加载目标、媒体配额及兼容范围由产品和研发确认。 </li>
+</ul>
+</section>
+<section id="rollout">
+<h2>试用与衡量</h2>
+<ul>
+<li>
+<span class="badge proposal">建议</span> 先验证首次初始化（大爆炸生成个人星系）、添加记忆星球、回看、封存与到期打开。建议 Web 先验证个人基础功能，再评审 App 的权限接入和付费服务。若发现提前读取或越权，建议暂停受影响入口并保留已有数据。公共/好友星系单独试用，先演练配对失败、重复加入和成员退出。 </li>
+<li>
+<span class="badge proposal">建议</span> 用去重事件衡量：首次初始化完成率（完成初始化的人数 ÷ 首次进入的人数）、星球保存完成率（首次开始建星球后成功保存的人数 ÷ 首次开始建星球的人数）、到期流星开启率（观察期内开启的到期流星数 ÷ 同一观察期到期的流星数，仅统计同批流星）。只采集动作结果，避免记录内容。 </li>
+<li>
+<span class="badge pending">待确认</span> 观察期、目标值、试用对象和发布条件待确认。星系布局与交互频率的体验指标待确认。 </li>
+</ul>
+</section>
+<section id="risks">
+<h2>优先验证的风险</h2>
+<ul>
+<li>
+<span class="badge proposal">建议</span> 设备时钟或缓存错误可能显示可开启状态，建议以服务端权限与时间判断读取结果。上传超时可能重复建星，建议重试复用同次提交。共享退出可能引发内容归属争议，建议在配对完成前明确规则。 </li>
+<li>
+<span class="badge proposal">建议</span> 交互频率口径与布局算法若不稳定，星系会频繁跳动或拥挤，建议先固定口径并做小规模布局验证。 </li>
+</ul>
+</section>
+<section id="questions">
+<h2>评审需要决定什么</h2>
+<ul>
+<li>
+<span class="badge pending">待确认</span> 产品与设计确认个人亮度原意，以及共建星球全亮的条件。这决定星系状态和视觉验收。 </li>
+<li>
+<span class="badge pending">待确认</span> 产品与研发确认开启时间规则、封存后的操作、是否提醒及通知预览边界。这决定流星状态和权限。 </li>
+<li>
+<span class="badge pending">待确认</span> 产品与研发确认「宇宙 → 星系 → 记忆星球」层级中，星系布局的交互频率口径、更新时机与空间算法，以及好友关系的建立方式与解除处置。这决定星系空间能否进入开发。 </li>
+<li>
+<span class="badge pending">待确认</span> 产品与权益负责人确认共享编辑、删除、退出、个人记录迁移及升级是否付费。这决定公共/好友星系能否进入开发。 </li>
+<li>
+<span class="badge pending">待确认</span> 产品与研发确认首版平台、附件约束及删除留存策略。这决定上传、存储和隐私验收。 </li>
+</ul>
+</section>
+<section id="sources">
+<h2>信息来源</h2>
+<article class="source" id="source-SRC-001">
+<strong>SRC-001 本次对话中的用户原话</strong>
+<p>用于确定产品概念与明确提出的功能方向。未提供现有产品材料、用户研究或商业数据。</p>
+</article>
+<article class="source" id="source-SRC-002">
+<h3>SRC-002 · 本次对话补充</h3>
+<p>新增奇点与首颗恒星、文字与图片记忆、天体等级、周期性倒数日与提醒、流星变色、唯一情侣空间与同密码配对、连接星球，以及 Web → App、权限沉淀和付费服务构想。</p>
+</article>
+<article class="source" id="source-SRC-003">
+<h3>SRC-003 · 细化修改方案</h3>
+<p>明确面向经常保存生活记忆的人群（情侣、好友），记录方式为文字和图片；采用「宇宙 → 星系 → 记忆星球」层级，首次进入由宇宙大爆炸生成空旷宇宙与可交互的个人星系，后续可添加公共星系供双/多人编辑，添加好友后出现好友星系；个人星系在左侧近端较大，公共/好友星系在右侧按交互频率由近到远散布。</p>
+</article>
+</section>
+<footer>
+<p class="muted">规则与验收的状态以条目为准。开始研发前须确认阻断事项；本文件不等于实施或上线批准。</p>
+</footer>
+</main>
+<script>
+const links = [...document.querySelectorAll('nav a')];
+const targets = links.map(link => document.getElementById(link.hash.slice(1)));
+function updateCurrent() {
+  let index = 0;
+  targets.forEach((target, i) => { if (target && target.getBoundingClientRect().top <= 48) index = i; });
+  links.forEach((link, i) => i === index ? link.setAttribute('aria-current', 'location') : link.removeAttribute('aria-current'));
+}
+addEventListener('scroll', updateCurrent, {passive:true});
+updateCurrent();
+</script>
+</body>
+</html>

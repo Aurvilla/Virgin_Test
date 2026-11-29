@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>记忆空间 · 原型</title>
+<style>
+  :root{
+    --bg:#060913;
+    --bg2:#0a1026;
+    --panel:rgba(16,24,48,.72);
+    --panel-border:rgba(120,150,220,.22);
+    --ink:#e8eefc;
+    --muted:#9fb0d0;
+    --accent:#7fa8ff;
+    --accent2:#9c7bff;
+    --gold:#ffd27f;
+    --danger:#ff8d8d;
+    --ok:#7fe0b0;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--ink);
+    background:radial-gradient(1200px 800px at 50% 20%, #101a3a 0%, var(--bg2) 45%, var(--bg) 100%);
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit;cursor:pointer;border:none}
+  input,textarea,select{font-family:inherit}
+
+  /* ---- 星野背景 ---- */
+  #starfield{position:fixed;inset:0;pointer-events:none;z-index:0}
+  #skyMeteors{position:fixed;inset:0;pointer-events:none;z-index:1}
+
+  /* ---- 视图容器 ---- */
+  .view{position:fixed;inset:0;z-index:2;display:none;flex-direction:column}
+  .view.active{display:flex}
+
+  /* ---- 顶栏 ---- */
+  .topbar{
+    display:flex;align-items:center;gap:14px;
+    padding:14px 22px;z-index:3;
+    background:linear-gradient(180deg, rgba(6,9,19,.85), rgba(6,9,19,0));
+  }
+  .topbar .brand{font-size:17px;font-weight:700;letter-spacing:1px}
+  .topbar .brand .dot{color:var(--accent)}
+  .topbar .spacer{flex:1}
+  .topbar .hint{font-size:12px;color:var(--muted)}
+  .search{position:relative}
+  .search input{
+    padding:8px 14px;border-radius:12px;font-size:13px;width:200px;
+    background:rgba(8,12,28,.6);border:1px solid var(--panel-border);color:var(--ink);outline:none;
+  }
+  .search input:focus{border-color:var(--accent)}
+  .search-drop{
+    position:absolute;top:calc(100% + 8px);right:0;width:300px;max-height:360px;overflow:auto;
+    background:rgba(16,24,48,.96);border:1px solid var(--panel-border);border-radius:12px;
+    display:none;z-index:30;
+  }
+  .search-drop.active{display:block}
+  .search-item{padding:10px 14px;cursor:pointer;border-bottom:1px solid rgba(120,150,220,.1)}
+  .search-item:last-child{border-bottom:none}
+  .search-item:hover{background:rgba(127,168,255,.12)}
+  .search-item .si-title{font-size:13.5px;font-weight:600}
+  .search-item .si-galaxy{font-size:11.5px;color:var(--muted)}
+  .search-item .si-snip{font-size:11.5px;color:#8fa3cc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .search-empty{padding:14px;color:var(--muted);font-size:12.5px;text-align:center}
+
+  /* ---- 按钮 ---- */
+  .btn{
+    padding:9px 16px;border-radius:12px;font-size:14px;font-weight:600;
+    background:rgba(127,168,255,.14);color:var(--ink);
+    border:1px solid rgba(127,168,255,.35);transition:.18s;
+  }
+  .btn:hover{background:rgba(127,168,255,.26)}
+  .btn.primary{background:linear-gradient(135deg,#4f7cff,#7b5bff);border-color:transparent;color:#fff}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn.ghost{background:transparent;border-color:rgba(120,150,220,.3)}
+  .btn.small{padding:6px 12px;font-size:13px}
+  .btn.danger{background:rgba(255,141,141,.12);border-color:rgba(255,141,141,.35);color:var(--danger)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+
+  /* ---- 3D 世界容器（可拖拽 / 缩放） ---- */
+  .worldwrap{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none;z-index:1}
+  .worldwrap.is-dragging{cursor:grabbing}
+  .world{position:absolute;left:50%;top:50%;width:0;height:0;transform-origin:0 0}
+  .node{
+    position:absolute;left:0;top:0;cursor:pointer;border:none;background:none;padding:0;
+    transform:translate(-50%,-50%) scale(var(--depth-scale,1));z-index:var(--depth-order,1);
+    display:flex;flex-direction:column;align-items:center;gap:5px;transform-origin:center;
+    transition:none;
+  }
+  .node:hover .orb{filter:brightness(1.14)}
+  .node .orb{
+    position:relative;width:var(--size,60px);height:var(--size,60px);border-radius:50%;
+    box-shadow:0 0 24px var(--glow, rgba(127,168,255,.42));overflow:hidden;display:block;
+  }
+  .lit-sphere canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:50%}
+  .node .name{font-size:12.5px;font-weight:600;color:#eaf1ff;text-shadow:0 1px 4px rgba(0,0,0,.9);white-space:nowrap;pointer-events:none}
+  .node small{font-size:10.5px;color:#9fb0d0;text-shadow:0 1px 4px rgba(0,0,0,.9);white-space:nowrap;pointer-events:none}
+  .node .sparkle{position:absolute;border-radius:50%;background:#fff;pointer-events:none;box-shadow:0 0 6px #9fb9ff}
+
+  /* ---- 宇宙视图 ---- */
+  #universe-view{position:relative}
+  .toolbar{display:flex;gap:10px;padding:0 22px 20px;z-index:3;flex-wrap:wrap;position:absolute;left:0;right:0;bottom:0}
+  .stage-hint{position:absolute;top:74px;left:50%;transform:translateX(-50%);z-index:2;
+    font-size:12px;color:var(--muted);background:rgba(10,16,38,.5);padding:5px 14px;border-radius:20px;border:1px solid var(--panel-border)}
+
+  /* ---- 工具条 ---- */
+  .zoombar{position:absolute;right:18px;bottom:22px;display:flex;flex-direction:column;gap:8px;z-index:3}
+  .zoombar button{width:34px;height:34px;border-radius:50%;font-size:16px;background:rgba(16,24,48,.7);
+    border:1px solid var(--panel-border);color:var(--ink)}
+  .zoombar button:hover{background:rgba(127,168,255,.25)}
+
+  /* ---- 星系视图 ---- */
+  #galaxy-view{background:radial-gradient(900px 600px at 50% 38%, #101a3a 0%, var(--bg2) 55%, var(--bg) 100%)}
+  .g-head{padding:14px 22px;display:flex;align-items:center;gap:12px;z-index:3}
+  .g-head .title{font-size:19px;font-weight:700}
+  .g-head .type{font-size:11.5px;padding:3px 9px;border-radius:20px;border:1px solid var(--panel-border);color:var(--muted)}
+  .g-head .freq{font-size:12px;color:var(--muted)}
+  #galaxy-stage{position:relative;flex:1}
+  #memoryDust{position:absolute;inset:0;pointer-events:none;z-index:2}
+
+  /* ---- 星球详情面板 ---- */
+  .g-detail{
+    position:absolute;top:76px;right:18px;bottom:18px;width:min(320px,86vw);z-index:4;
+    background:var(--panel);border:1px solid var(--panel-border);border-radius:var(--radius);
+    backdrop-filter:blur(10px);padding:20px;overflow:auto;
+    transform:translateX(calc(100% + 30px));opacity:0;transition:.32s cubic-bezier(.2,.7,.3,1);
+  }
+  .g-detail.show{transform:translateX(0);opacity:1}
+  .g-detail .dismiss{position:absolute;top:12px;right:12px;width:26px;height:26px;border-radius:50%;
+    background:rgba(0,0,0,.3);color:var(--muted);font-size:14px}
+  .g-detail .dismiss:hover{color:var(--danger)}
+  .g-detail .hero{width:100%;height:170px;border-radius:12px;overflow:hidden;margin:8px 0 12px;
+    background:rgba(8,12,28,.5);display:flex;align-items:center;justify-content:center}
+  .g-detail .hero img{width:100%;height:100%;object-fit:cover}
+  .g-detail .hero .orb{width:96px;height:96px;border-radius:50%;box-shadow:0 0 30px var(--glow);overflow:hidden}
+  .g-detail .hero .orb.star{background:radial-gradient(circle at 32% 28%, #fff8dc, #ffd27f 40%, #e79a3a 64%, #6b3f12 100%)}
+  .g-detail .hero .orb.planet{background:radial-gradient(circle at 32% 28%, #eaf2ff, #7fa8ff 42%, #3d5fbf 68%, #101c46 100%)}
+  .g-detail .hero .orb.moon{background:radial-gradient(circle at 32% 28%, #f2f4fa, #9aa7c4 46%, #55637f 72%, #222c46 100%)}
+  .g-detail .hero .orb.comet{background:radial-gradient(circle at 32% 28%, #ffffff, #c9a7ff 46%, #7b5bff 70%, #24155e 100%)}
+  .g-detail h2{font-size:18px;margin-bottom:6px;word-break:break-all}
+  .g-detail .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .g-detail .chip{font-size:11px;padding:3px 10px;border-radius:20px;border:1px solid var(--panel-border);color:var(--muted)}
+  .g-detail .body{font-size:14px;line-height:1.7;color:#cdd9f2;word-break:break-word;white-space:pre-wrap}
+  .g-detail .meta{margin-top:14px;font-size:12px;color:var(--muted)}
+  .g-detail .actions{margin-top:16px;display:flex;gap:10px}
+
+  /* ---- 弹层 ---- */
+  .modal-mask{position:fixed;inset:0;background:rgba(4,6,14,.62);backdrop-filter:blur(3px);
+    display:none;align-items:center;justify-content:center;z-index:20}
+  .modal-mask.active{display:flex}
+  .modal{
+    width:min(440px,92vw);max-height:86vh;overflow:auto;
+    background:var(--panel);border:1px solid var(--panel-border);border-radius:var(--radius);
+    padding:22px;backdrop-filter:blur(8px);
+  }
+  .modal h2{font-size:18px;margin-bottom:4px}
+  .modal .sub{font-size:12.5px;color:var(--muted);margin-bottom:16px}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  .field input[type=text],.field input[type=datetime-local],.field textarea,.field select{
+    width:100%;padding:10px 12px;border-radius:10px;font-size:14px;
+    background:rgba(8,12,28,.6);border:1px solid var(--panel-border);color:var(--ink);outline:none;
+  }
+  .field textarea{resize:vertical;min-height:70px}
+  .field input:focus,.field textarea:focus{border-color:var(--accent)}
+  .modal .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+  .toast{
+    position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);
+    background:rgba(20,28,52,.95);border:1px solid var(--panel-border);
+    padding:10px 18px;border-radius:12px;font-size:13px;opacity:0;transition:.25s;z-index:50;
+    pointer-events:none;max-width:80vw;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* ---- 大爆炸遮罩 ---- */
+  #bigbang{position:fixed;inset:0;background:#03040a;z-index:100;display:none;align-items:center;justify-content:center}
+  #bigbang.active{display:flex}
+  .bb-core{position:relative;width:0;height:0}
+  .bb-text{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:15px;color:#cfe0ff;
+    letter-spacing:2px;white-space:nowrap;opacity:0;transition:opacity .8s 1.4s}
+  .bb-particle{position:absolute;width:5px;height:5px;border-radius:50%;background:#fff;
+    box-shadow:0 0 8px #9fb9ff;animation:fly 2.2s cubic-bezier(.16,.7,.3,1) forwards}
+  @keyframes fly{
+    0%{transform:translate(0,0) scale(1);opacity:1}
+    100%{transform:translate(var(--tx),var(--ty)) scale(.4);opacity:0}
+  }
+
+  @media (max-width:640px){
+    .topbar .hint{display:none}
+    .search input{width:120px}
+  }
+</style>
+</head>
+<body>
+<svg id="starfield" xmlns="http://www.w3.org/2000/svg"></svg>
+<canvas id="skyMeteors" aria-hidden="true"></canvas>
+
+<!-- ============ 宇宙视图 ============ -->
+<div class="view active" id="universe-view">
+  <div class="topbar">
+    <span class="brand"><span class="dot">✦</span> 记忆空间 · 宇宙</span>
+    <span class="hint">个人星系在左侧 · 公共/好友星系按交互频率由近到远散布</span>
+    <span class="spacer"></span>
+    <div class="search">
+      <input type="text" id="search-input" placeholder="搜索记忆星球…" autocomplete="off">
+      <div class="search-drop" id="search-drop"></div>
+    </div>
+    <button class="btn ghost small" id="btn-reset">重置演示</button>
+  </div>
+  <div class="stage-hint" id="universe-hint">拖动环视 · 滚轮缩放 · 点击星系进入</div>
+  <div class="worldwrap" id="universe-wrap"><div class="world" id="universe-world"></div></div>
+  <div class="zoombar">
+    <button id="u-zoom-in" title="放大">＋</button>
+    <button id="u-zoom-out" title="缩小">−</button>
+    <button id="u-fit" title="回到全景">⌂</button>
+  </div>
+  <div class="toolbar">
+    <button class="btn primary" id="btn-add-galaxy">＋ 添加公共星系（多人编辑）</button>
+    <button class="btn" id="btn-add-friend">＋ 添加好友 → 出现好友星系</button>
+  </div>
+</div>
+
+<!-- ============ 星系视图 ============ -->
+<div class="view" id="galaxy-view">
+  <div class="g-head">
+    <button class="btn ghost small" id="btn-back">← 返回宇宙</button>
+    <span class="title" id="g-title">星系</span>
+    <span class="type" id="g-type">个人星系</span>
+    <span class="freq" id="g-freq"></span>
+    <span class="spacer"></span>
+    <button class="btn primary small" id="btn-add-planet">＋ 添加记忆星球</button>
+  </div>
+  <div id="galaxy-stage">
+    <div class="worldwrap" id="galaxy-wrap"><div class="world" id="galaxy-world"></div></div>
+    <canvas id="memoryDust" aria-hidden="true"></canvas>
+    <div class="zoombar">
+      <button id="g-zoom-in" title="放大">＋</button>
+      <button id="g-zoom-out" title="缩小">−</button>
+      <button id="g-fit" title="回到全景">⌂</button>
+    </div>
+    <aside class="g-detail" id="g-detail">
+      <button class="dismiss" id="g-detail-close" title="关闭">✕</button>
+      <div id="g-detail-body"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- ============ 弹层：添加记忆星球 ============ -->
+<div class="modal-mask" id="planet-modal">
+  <div class="modal">
+    <h2>添加记忆星球</h2>
+    <div class="sub">记录文字与图片，成为星系里的一颗星球</div>
+    <div class="field">
+      <label>标题（必填）</label>
+      <input type="text" id="p-title" placeholder="例如：第一次一起看海">
+    </div>
+    <div class="field">
+      <label>文字</label>
+      <textarea id="p-text" placeholder="写下这段记忆……"></textarea>
+    </div>
+    <div class="field">
+      <label>图片（可选，本地保存不联网）</label>
+      <input type="file" id="p-image" accept="image/*">
+    </div>
+    <div class="field">
+      <label>星球等级</label>
+      <select id="p-level">
+        <option value="star">恒星 · 重要时刻</option>
+        <option value="planet">行星 · 日常记忆</option>
+        <option value="moon">卫星 · 小碎片</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="p-cancel">取消</button>
+      <button class="btn primary" id="p-save">保存星球</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹层：添加公共星系 ============ -->
+<div class="modal-mask" id="galaxy-modal">
+  <div class="modal">
+    <h2>添加公共星系</h2>
+    <div class="sub">供双人 / 多人共同编辑的记忆空间</div>
+    <div class="field">
+      <label>星系名称</label>
+      <input type="text" id="gal-name" placeholder="例如：我们的旅行">
+    </div>
+    <div class="field">
+      <label>合作口令（原型演示用，生产用邀请链接）</label>
+      <input type="text" id="gal-code" placeholder="输入相同口令即视为共同加入">
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="gal-cancel">取消</button>
+      <button class="btn primary" id="gal-save">创建星系</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹层：添加好友 ============ -->
+<div class="modal-mask" id="friend-modal">
+  <div class="modal">
+    <h2>添加好友</h2>
+    <div class="sub">通过好友码邀请；添加成功后，宇宙中出现对应好友星系</div>
+    <div class="field">
+      <label>我的好友码（分享给对方）</label>
+      <input type="text" id="fr-mine" readonly>
+    </div>
+    <div class="field">
+      <label>输入对方好友码</label>
+      <input type="text" id="fr-code" placeholder="例如：A3B7C9" maxlength="8">
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="fr-cancel">取消</button>
+      <button class="btn primary" id="fr-save">添加好友</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ============ 大爆炸 ============ -->
+<div id="bigbang"><div class="bb-core" id="bb-core"></div><div class="bb-text">宇宙大爆炸 · 正在生成你的个人星系…</div></div>
+
+<script>
+"use strict";
+/* ============================================================
+   记忆空间 · 原型
+   模型：宇宙 → 星系（个人/公共/好友）→ 记忆星球
+   交互：3D 球体（逐像素光照）+ 拖动环视 + 滚轮缩放 + 飞越聚焦 + 流星/记忆尘埃
+   持久化：localStorage（原型演示；生产用后端 + 服务端时间）
+   ============================================================ */
+
+const KEY = "memory_space_proto_v1";
+
+/* ---------- 存储 ---------- */
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw) return JSON.parse(raw);
+  }catch(e){ console.warn("读取存储失败", e); }
+  return null;
+}
+function save(db){
+  try{ localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch(e){ toast("保存失败：本地存储可能已满，请删除部分内容"); console.warn(e); }
+}
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+let db = load();
+if(!db){
+  db = { initialized:false, galaxies:[], planets:[], meteors:[], comets:[] };
+}
+
+/* ---------- 工具 ---------- */
+const $ = s => document.querySelector(s);
+function toast(msg){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._t);
+  t._t = setTimeout(()=>t.classList.remove("show"), 2600);
+}
+function fmtDate(ts){
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2,"0");
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+}
+function esc(s){ return String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+/* 确定性哈希 [0,1)，用于稳定布局 */
+function hash01(s, salt=0){
+  let h=(2166136261 ^ salt)>>>0;
+  for(const c of String(s)){ h=Math.imul(h^c.charCodeAt(0),16777619)>>>0; }
+  h^=h>>>16; h=Math.imul(h,0x7feb352d); h^=h>>>15; h=Math.imul(h,0x846ca68b);
+  return ((h^(h>>>16))>>>0)/4294967296;
+}
+/* 好友码：首次使用生成一次，后续复用 */
+function ensureMyCode(){
+  if(!db.myFriendCode){
+    db.myFriendCode = ("000000" + Math.floor(Math.random()*16777215).toString(16).toUpperCase()).slice(-6);
+    save(db);
+  }
+}
+/* 交互频率 = 编辑次数 + 最近访问时间（最近访问随时间自然衰减） */
+function computeScore(g){
+  const edit = g.editCount || 0;
+  const last = g.lastAccessedAt || 0;
+  const days = last ? Math.max(0, (Date.now() - last) / 86400000) : 999;
+  const recency = Math.max(0, 100 - days * 25);
+  return edit * 10 + recency;
+}
+
+/* ============================================================
+   3D 引擎（参考 MemoryNebula V08：正交投影 + 逐像素光照球体）
+   ============================================================ */
+const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const unit3=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l)};
+
+let orbitHeading=0, orbitTilt=0;
+let flight={x:0,y:0,z:0,distance:1250};
+let zoom=1, pan={x:0,y:0};
+let focusedId=null;
+let scene=null; // {wrap, world, nodes, dust, view}
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function cameraBasis(){
+  const ch=Math.cos(orbitHeading),sh=Math.sin(orbitHeading),ct=Math.cos(orbitTilt),st=Math.sin(orbitTilt);
+  return {right:[ch,0,sh],down:[sh*st,ct,-ch*st],back:[-sh*ct,st,ch*ct]};
+}
+function cameraPosition(b=cameraBasis()){
+  return [480+flight.x+b.back[0]*flight.distance, 350+flight.y+b.back[1]*flight.distance, flight.z+b.back[2]*flight.distance];
+}
+function projectPoint(x,y,z){
+  const basis=cameraBasis(), eye=cameraPosition(basis), delta=[x-eye[0],y-eye[1],z-eye[2]];
+  const distance=-dot3(delta,basis.back), scale=1250/Math.max(65,distance);
+  return {x:480+dot3(delta,basis.right)*scale, y:350+dot3(delta,basis.down)*scale, depth:flight.distance-distance, visible:distance>65, scale, distance};
+}
+function mapGeometry(){
+  const box = scene.wrap.getBoundingClientRect();
+  return { box, fit:Math.min(box.width/(box.width<500?715:1010), box.height/700), mobileOffset:box.width<500?25:0 };
+}
+function transform(){
+  const {fit,mobileOffset}=mapGeometry();
+  const scale=fit*zoom;
+  scene.world.style.transform=`translate(${pan.x-480*scale}px, ${pan.y-350*scale+mobileOffset}px) scale(${scale})`;
+}
+function resetOrbit(){
+  flight={x:0,y:0,z:0,distance:1250};
+  orbitHeading=0; orbitTilt=0; zoom=1; pan={x:0,y:0};
+}
+
+/* ---------- 球体法线采样 ---------- */
+const sphereSamples=new Map();
+function samplesFor(size){
+  if(sphereSamples.has(size)) return sphereSamples.get(size);
+  const n=new Float32Array(size*size*3);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=(y*size+x)*3, nx=(x+.5)*2/size-1, ny=(y+.5)*2/size-1, d=1-nx*nx-ny*ny;
+    n[i]=nx; n[i+1]=ny; n[i+2]=d>=0?Math.sqrt(d):-1;
+  }
+  sphereSamples.set(size,n);
+  return n;
+}
+
+/* ---------- 材质（程序化行星表面 / 星云） ---------- */
+const materials=new Map();
+function texData(c){ return c.getContext('2d').getImageData(0,0,c.width,c.height); }
+function makeLevelMaterial(level){
+  const w=128,h=64,c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
+  const g=ctx.createLinearGradient(0,0,0,h);
+  if(level==='star'){ g.addColorStop(0,'#fff8d8');g.addColorStop(.5,'#ffd27f');g.addColorStop(1,'#e08a2e'); }
+  else if(level==='planet'){ g.addColorStop(0,'#0d3a6b');g.addColorStop(.5,'#2f7fa8');g.addColorStop(1,'#0d3a6b'); }
+  else if(level==='moon'){ g.addColorStop(0,'#8b93a4');g.addColorStop(.5,'#626c7d');g.addColorStop(1,'#8b93a4'); }
+  else { g.addColorStop(0,'#2a1760');g.addColorStop(.5,'#6f4fd8');g.addColorStop(1,'#2a1760'); }
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  const palette = level==='planet'?['#3fa37f','#9fd8c8','#1f5f8f','#e8f4ff']:
+    level==='moon'?['#3b4350','#c9cfdc','#6a7384']:
+    level==='comet'?['#9c7bff','#d8c6ff','#4a2fa0']:
+    ['#fff3b0','#ffca6a','#f0a03a'];
+  for(let i=0;i<26;i++){
+    ctx.globalAlpha=.32+Math.random()*.4;
+    ctx.fillStyle=palette[i%palette.length];
+    ctx.beginPath();ctx.arc(Math.random()*w,Math.random()*h,2+Math.random()*13,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  if(level==='star'){ for(let i=0;i<140;i++){ ctx.fillStyle=`rgba(255,255,255,${Math.random()*.3})`; ctx.fillRect(Math.random()*w,Math.random()*h,1.4,1.4);} }
+  return texData(c);
+}
+function makeGalaxyMaterial(kind){
+  const w=128,h=64,c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
+  const cols = kind==='friend'?['#1c1050','#5b3fb8','#c9a7ff']:
+    kind==='personal'?['#0d2a5c','#3f7fce','#bfe0ff']:
+    ['#0d2a5c','#2f6fbf','#9fc0ff'];
+  const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,cols[0]);g.addColorStop(.5,cols[1]);g.addColorStop(1,cols[0]);
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  // 螺旋星云纹
+  ctx.save();ctx.translate(w/2,h/2);
+  for(let i=0;i<3;i++){
+    ctx.rotate(i*2.1);ctx.strokeStyle=cols[2];ctx.globalAlpha=.4;ctx.lineWidth=3+Math.random()*3;
+    ctx.beginPath();for(let a=0;a<Math.PI*3;a+=.15){const r=a*5;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}ctx.stroke();
+  }
+  ctx.restore();ctx.globalAlpha=1;
+  for(let i=0;i<90;i++){ ctx.fillStyle=`rgba(255,255,255,${Math.random()*.5})`; ctx.beginPath();ctx.arc(Math.random()*w,Math.random()*h,Math.random()*1.3,0,Math.PI*2);ctx.fill(); }
+  return texData(c);
+}
+function makeCoreMaterial(){
+  const w=64,h=64,c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
+  const g=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);g.addColorStop(0,'#ffffff');g.addColorStop(.35,'#fff2cc');g.addColorStop(.75,'#ffca6a');g.addColorStop(1,'#c96a1f');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  return texData(c);
+}
+function ensureImageMaterial(id, src){
+  if(materials.has('img:'+id)) return;
+  const img=new Image();
+  img.onload=()=>{
+    const w=128,h=64,c=document.createElement('canvas');c.width=w;c.height=h;
+    const ctx=c.getContext('2d');
+    ctx.drawImage(img,0,0,w,h);
+    materials.set('img:'+id, texData(c));
+    shadeAll();
+  };
+  img.src=src;
+}
+function initMaterials(){
+  ['star','planet','moon','comet'].forEach(l=>materials.set('level:'+l, makeLevelMaterial(l)));
+  ['personal','public','friend'].forEach(k=>materials.set('gal:'+k, makeGalaxyMaterial(k)));
+  materials.set('core', makeCoreMaterial());
+}
+function matKey(entry){
+  if(entry.kind==='core') return 'core';
+  if(entry.kind==='galaxy') return 'gal:'+entry.level;
+  if(entry.item && entry.item.image) return 'img:'+entry.item.id;
+  return 'level:'+entry.level;
+}
+
+/* ---------- 逐像素光照球体 ---------- */
+const spinRate={star:.06,planet:.045,moon:.02,comet:.05};
+const HAZE={star:0,planet:.5,moon:.22,comet:.7};
+let surfaceClock=0;
+function shade(entry){
+  const key=matKey(entry);
+  let mat=materials.get(key);
+  if(!mat){ mat = entry.kind==='galaxy' ? materials.get('gal:public') : materials.get('level:planet'); }
+  if(!mat) return;
+  const orb=entry.node.querySelector('.orb');
+  let canvas=orb.querySelector('canvas');
+  if(!canvas){ canvas=document.createElement('canvas'); orb.append(canvas); }
+  const projected=projectPoint(entry.x,entry.y,entry.z);
+  const size=entry.kind==='core' ? 40 : (focusedId===entry.id ? 200 : Math.max(28, Math.min(150, entry.size*2*projected.scale*mapGeometry().fit*zoom)));
+  const phase=entry.phase + (reducedMotion.matches ? 0 : surfaceClock*(spinRate[entry.level]||(entry.kind==='galaxy'?.03:0)));
+  const stamp=[size,Math.round(phase*40),orbitHeading.toFixed(2),orbitTilt.toFixed(2),flight.x.toFixed(0),flight.y.toFixed(0),flight.z.toFixed(0),flight.distance.toFixed(0)].join('/');
+  if(canvas.dataset.light===stamp) return;
+  canvas.dataset.light=stamp;
+  if(canvas.width!==size||canvas.height!==size) canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d');
+  const pixels=ctx.createImageData(size,size), out=pixels.data;
+  const normals=samplesFor(size);
+  const basis=cameraBasis(), eye=cameraPosition(basis);
+  const view=unit3([eye[0]-entry.x, eye[1]-entry.y, eye[2]-entry.z]);
+  const r=unit3(cross3(basis.down,view)), d=cross3(view,r);
+  const light=unit3([480-entry.x, 350-entry.y, -entry.z]);
+  const lx=dot3(light,r), ly=dot3(light,d), lz=dot3(light,view);
+  const {data:td,width,height}=mat;
+  // 光照参数
+  let ambient, rim, haze;
+  if(entry.kind==='core'){ ambient=.95; rim=0; haze=.4; }
+  else if(entry.kind==='galaxy'){ ambient=.55; rim=.1; haze=.35; }
+  else { ambient = entry.level==='star' ? 1 : (entry.shared ? .62 : .135); rim = entry.level==='star'?0:.13; haze=HAZE[entry.level]||.4; }
+  for(let j=0,i=0;j<out.length;j+=4,i+=3){
+    const nx=normals[i],ny=normals[i+1],nz=normals[i+2];
+    if(nz<0) continue;
+    const wx=nx*r[0]+ny*d[0]+nz*view[0];
+    const wy=nx*r[1]+ny*d[1]+nz*view[1];
+    const wz=nx*r[2]+ny*d[2]+nz*view[2];
+    const u=(Math.atan2(wx,wz)+phase)/(Math.PI*2)+.5;
+    const tx=(u-Math.floor(u))*width, ty=Math.min(height-1.001,Math.max(0,(Math.asin(Math.max(-1,Math.min(1,wy)))/Math.PI+.5)*height));
+    const ix=Math.floor(tx),iy=Math.floor(ty),fx=tx-ix,fy=ty-iy,ix2=(ix+1)%width;
+    const m=(iy*width+ix)*4, mr=(iy*width+ix2)*4, mb=m+width*4, mbr=mr+width*4;
+    const incidence=nx*lx+ny*ly+nz*lz;
+    const diffuse=ambient+(1-ambient)*Math.pow(Math.max(0,incidence),.72);
+    const rimT=rim*(1-nz)**4*Math.max(.015,incidence+.19);
+    for(let c=0;c<3;c++){
+      const tex=(td[m+c]*(1-fx)+td[mr+c]*fx)*(1-fy)+(td[mb+c]*(1-fx)+td[mbr+c]*fx)*fy;
+      out[j+c]=tex*diffuse+[42,82,125][c]*rimT*haze;
+    }
+    out[j+3]=Math.min(255,nz*size*100);
+  }
+  ctx.putImageData(pixels,0,0);
+  orb.classList.add('lit-sphere');
+}
+function shadeAll(){ if(scene) for(const e of scene.nodes) shade(e); }
+
+/* ---------- 节点放置 ---------- */
+function placeEntry(entry){
+  const point=projectPoint(entry.x,entry.y,entry.z);
+  entry.node.hidden=!point.visible;
+  if(!point.visible) return point;
+  entry.node.style.left=`${point.x}px`;
+  entry.node.style.top=`${point.y}px`;
+  entry.node.style.setProperty('--depth-scale', point.scale.toFixed(3));
+  entry.node.style.setProperty('--depth-order', Math.max(1, Math.round(100000-point.distance*10)));
+  return point;
+}
+
+/* ---------- 布局 ---------- */
+function layoutUniverseBodies(){
+  const personal=db.galaxies.find(g=>g.type==='personal');
+  const others=db.galaxies.filter(g=>g.type!=='personal').sort((a,b)=>computeScore(b)-computeScore(a));
+  const bodies=[];
+  if(personal) bodies.push({kind:'galaxy', item:personal, x:-300, y:0, z:0, size:96, level:'personal', phase:0});
+  others.forEach((g,i)=>{
+    const t = others.length>1 ? i/(others.length-1) : 0;
+    bodies.push({kind:'galaxy', item:g, x:70+t*380, y:Math.sin(i*1.7)*160, z:Math.cos(i*1.3)*120-40, size:64-t*14, level:g.type, phase:hash01(g.id,42)*Math.PI*2});
+  });
+  return bodies;
+}
+function layoutGalaxyBodies(g){
+  const planets=db.planets.filter(p=>p.galaxyId===g.id);
+  const shared = g.type!=='personal';
+  const bodies=[{kind:'core', x:0,y:0,z:0, size:30, level:'core', phase:0}];
+  planets.forEach(p=>{
+    const a=hash01(p.id,101)*Math.PI*2;
+    const rad=110+hash01(p.id,203)*230;
+    const y=(hash01(p.id,307)-.5)*190;
+    const z=(hash01(p.id,409)-.5)*150;
+    const size={star:56,planet:46,moon:30}[p.level]||40;
+    bodies.push({kind:'planet', id:p.id, item:p, x:Math.cos(a)*rad, y, z:Math.sin(a)*rad, size, level:p.level, shared, phase:hash01(p.id,42)*Math.PI*2});
+  });
+  return bodies;
+}
+
+/* ---------- 构建节点 DOM ---------- */
+function buildNodes(bodies){
+  const world=scene.world;
+  world.innerHTML="";
+  scene.nodes = bodies.map(body=>{
+    const node=document.createElement('button');
+    node.className='node';
+    node.style.setProperty('--size', `${body.size}px`);
+    node.style.setProperty('--glow', body.level==='star'?'rgba(255,210,127,.6)':
+      body.kind==='friend'||body.level==='friend'?'rgba(201,167,255,.5)':
+      body.kind==='galaxy'?'rgba(127,168,255,.5)':'rgba(127,168,255,.4)');
+    if(body.kind==='core'){
+      node.innerHTML=`<span class="orb"></span>`;
+      node.style.pointerEvents='none';
+    } else if(body.kind==='galaxy'){
+      const g=body.item;
+      const typeLabel = g.type==='personal'?'个人星系':g.type==='friend'?'好友星系':'公共星系';
+      const edit=g.editCount||0, last=g.lastAccessedAt?fmtDate(g.lastAccessedAt):'从未';
+      const sub = g.type==='personal' ? '个人 · 近端' : `编辑 ${edit} 次 · 最近 ${last}`;
+      node.innerHTML=`<span class="orb"></span><span class="name">${esc(g.name)}</span><small>${typeLabel} · ${sub}</small>`;
+      node.dataset.id=g.id;
+    } else {
+      const p=body.item;
+      const levelMap={star:'恒星',planet:'行星',moon:'卫星',comet:'彗星'};
+      node.innerHTML=`<span class="orb"></span><span class="name">${esc(p.title)}</span><small>${levelMap[p.level]||'行星'}</small>`;
+      node.dataset.id=p.id;
+    }
+    world.appendChild(node);
+    return {...body, node};
+  });
+}
+
+/* ---------- 相机动画 ---------- */
+let cameraFrame=0;
+function stopCamera(){ cancelAnimationFrame(cameraFrame); cameraFrame=0; }
+function moveCamera(nextZoom,nextPan,duration=620){
+  stopCamera();
+  if(reducedMotion.matches){ zoom=nextZoom; pan=nextPan; transform(); return; }
+  const t0=performance.now(), sZ=zoom, sP={...pan};
+  function frame(t){
+    const p=Math.min(1,(t-t0)/duration), e=p*p*(3-2*p);
+    zoom=sZ+(nextZoom-sZ)*e; pan={x:sP.x+(nextPan.x-sP.x)*e, y:sP.y+(nextPan.y-sP.y)*e};
+    transform();
+    cameraFrame = p<1 ? requestAnimationFrame(frame) : 0;
+  }
+  cameraFrame=requestAnimationFrame(frame);
+}
+function flyTo(dest, nextPan, duration, overview=false, done){
+  const heading=orbitHeading, tilt=orbitTilt;
+  stopCamera();
+  const from={...flight}, sP={...pan}, sZ=zoom, t0=performance.now();
+  const span=Math.hypot(dest.x-from.x, dest.y-from.y, dest.z-from.z);
+  const lift=Math.min(470, span*.70);
+  function frame(t){
+    const p=reducedMotion.matches?1:Math.max(0,Math.min(1,(t-t0)/duration));
+    const u=p*p*(3-2*p), arc=Math.sin(Math.PI*u);
+    for(const ax of ['x','y','z','distance']) flight[ax]=from[ax]+(dest[ax]-from[ax])*u;
+    if(overview){ orbitHeading=heading*(1-u); orbitTilt=tilt*(1-u); }
+    flight.distance+=lift*arc;
+    flight.y-=arc*Math.min(70,span*.12);
+    zoom=sZ+(1-sZ)*u;
+    pan={x:sP.x+(nextPan.x-sP.x)*u, y:sP.y+(nextPan.y-sP.y)*u};
+    transform();
+    if(p>=1){ cameraFrame=0; done&&done(); return; }
+    cameraFrame=requestAnimationFrame(frame);
+  }
+  cameraFrame=requestAnimationFrame(frame);
+}
+function focusBody(entry){
+  if(!entry) return;
+  focusedId=entry.id||null;
+  const {fit}=mapGeometry();
+  const diameter=Math.min(260, scene.wrap.clientWidth*.4, scene.wrap.clientHeight*.4);
+  flyTo({x:entry.x-480, y:entry.y-350, z:entry.z, distance:Math.max(entry.size/2+75, 1250*entry.size*fit/diameter)}, {x:0,y:20}, 1450);
+}
+function returnToOverview(duration=900){
+  focusedId=null;
+  hideDetail();
+  flyTo({x:0,y:0,z:0,distance:1250},{x:0,y:0},duration,true);
+}
+function changeZoom(factor, event){
+  stopCamera();
+  const nextZoom=Math.max(.5,Math.min(3,zoom*factor));
+  const {box,mobileOffset}=mapGeometry();
+  const x=event?event.clientX-box.left-scene.world.offsetLeft:0;
+  const y=event?event.clientY-box.top-scene.world.offsetTop-mobileOffset:0;
+  const ratio=nextZoom/zoom;
+  const nextPan={x:x+(pan.x-x)*ratio, y:y+(pan.y-y)*ratio};
+  if(event){ zoom=nextZoom; pan=nextPan; transform(); }
+  else moveCamera(nextZoom, nextPan, 260);
+}
+
+/* ---------- 交互绑定 ---------- */
+let drag=null;
+function bindInteraction(wrap){
+  wrap.addEventListener('pointerdown', e=>{
+    if(drag || e.button!==0 || !e.isPrimary) return;
+    const node=e.target.closest('.node');
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    stopCamera();
+    drag={id:e.pointerId, x:e.clientX, y:e.clientY, heading:orbitHeading, tilt:orbitTilt, sPan:{...pan}, panOnly:e.shiftKey, hit:node, moved:false};
+    wrap.setPointerCapture(e.pointerId);
+  });
+  wrap.addEventListener('pointermove', e=>{
+    if(drag?.id!==e.pointerId) return;
+    const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+    if(!drag.moved && Math.hypot(dx,dy)<6) return;
+    drag.moved=true;
+    wrap.classList.add('is-dragging');
+    if(drag.panOnly){ pan={x:drag.sPan.x+dx, y:drag.sPan.y+dy}; }
+    else{
+      orbitHeading=((drag.heading+dx*.006+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+      orbitTilt=Math.max(-Math.PI/2+.035, Math.min(Math.PI/2-.035, drag.tilt+dy*.006));
+    }
+    transform();
+  });
+  for(const name of ['pointerup','pointercancel','lostpointercapture']){
+    wrap.addEventListener(name, e=>{
+      if(drag?.id!==e.pointerId) return;
+      const g=drag; drag=null;
+      wrap.classList.remove('is-dragging');
+      if(name==='pointerup' && !g.moved && Math.hypot(e.clientX-g.x,e.clientY-g.y)<6){
+        const end=document.elementFromPoint(e.clientX,e.clientY);
+        if(g.hit && end?.closest('.node')===g.hit){ onNodeClick(g.hit); }
+        else if(!g.hit && !end?.closest('.node')){ onEmptySpace(); }
+      }
+    });
+  }
+  wrap.addEventListener('wheel', e=>{ e.preventDefault(); changeZoom(e.deltaY<0?1.1:.9, e); }, {passive:false});
+}
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape' && !$("#planet-modal").classList.contains('active') && !$("#galaxy-modal").classList.contains('active') && !$("#friend-modal").classList.contains('active')){
+    if(focusedId || $("#g-detail").classList.contains('show')) returnToOverview(700);
+  }
+});
+
+/* ---------- 星野背景 ---------- */
+function buildStarfield(){
+  const svg=$("#starfield");
+  const w=innerWidth,h=innerHeight;
+  let dots="";
+  for(let i=0;i<140;i++){
+    const x=Math.random()*w,y=Math.random()*h,r=Math.random()*1.4+.4,o=Math.random()*.6+.2;
+    dots+=`<circle cx="${x}" cy="${y}" r="${r}" fill="#dfe8ff" opacity="${o}"/>`;
+  }
+  svg.innerHTML=dots;
+}
+addEventListener("resize", buildStarfield);
+
+/* ---------- 环境流星 ---------- */
+const ambientFlights=[];
+function spawnAmbientMeteor(){
+  const layer=$("#skyMeteors"); if(!layer||document.hidden||reducedMotion.matches||ambientFlights.length>=4) return;
+  const w=layer.clientWidth,h=layer.clientHeight; if(!w||!h) return;
+  const horizontal=Math.random()<.78, reverse=Math.random()<.5, margin=110;
+  let sx,sy,ex,ey;
+  if(horizontal){ sx=reverse?w+margin:-margin; ex=reverse?-margin:w+margin; sy=h*(.08+Math.random()*.84); ey=h*(.08+Math.random()*.84); }
+  else{ sy=reverse?h+margin:-margin; ey=reverse?-margin:h+margin; sx=w*(.1+Math.random()*.8); ex=w*(.1+Math.random()*.8); }
+  const dist=Math.hypot(ex-sx,ey-sy), speed=360+Math.random()*300;
+  ambientFlights.push({sx,sy,ex,ey,dist,duration:dist/speed,age:0,tail:35+Math.random()*63,r:.65+Math.random()*.46,seed:Math.random()*20});
+}
+function drawAmbientMeteors(dt){
+  const c=$("#skyMeteors"),w=c.clientWidth,h=c.clientHeight,dpr=Math.min(1.6,devicePixelRatio||1); if(!w||!h) return;
+  const cw=Math.round(w*dpr),ch=Math.round(h*dpr);
+  if(c.width!==cw||c.height!==ch){ c.width=cw;c.height=ch; }
+  const ctx=c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+  for(let i=ambientFlights.length-1;i>=0;i--){
+    const m=ambientFlights[i]; m.age+=dt;
+    if(m.age>m.duration){ ambientFlights.splice(i,1); continue; }
+    const p=m.age/m.duration, x=m.sx+(m.ex-m.sx)*p, y=m.sy+(m.ey-m.sy)*p, dx=(m.ex-m.sx)/m.dist, dy=(m.ey-m.sy)/m.dist;
+    const len=Math.min(m.tail,m.dist*p), alpha=Math.min(1,p*15,(1-p)*15);
+    if(len>1){
+      const g=ctx.createLinearGradient(x-dx*len,y-dy*len,x,y);
+      g.addColorStop(0,'rgba(181,203,234,0)');g.addColorStop(.65,`rgba(181,203,234,${alpha*.23})`);g.addColorStop(1,`rgba(238,246,255,${alpha*.85})`);
+      ctx.strokeStyle=g;ctx.lineWidth=.63;ctx.beginPath();ctx.moveTo(x-dx*len,y-dy*len);ctx.lineTo(x,y);ctx.stroke();
+    }
+    const glow=ctx.createRadialGradient(x,y,0,x,y,4.3);glow.addColorStop(0,`rgba(241,249,255,${alpha*.85})`);glow.addColorStop(1,'rgba(180,215,255,0)');
+    ctx.fillStyle=glow;ctx.fillRect(x-5,y-5,10,10);
+    ctx.fillStyle=`rgba(255,255,255,${alpha})`;ctx.beginPath();ctx.arc(x,y,m.r,0,Math.PI*2);ctx.fill();
+  }
+}
+let meteorRhythm={burstLeft:0};
+function scheduleAmbientMeteor(){
+  clearTimeout(scheduleAmbientMeteor.tid);
+  if(document.hidden){ scheduleAmbientMeteor.tid=setTimeout(scheduleAmbientMeteor,5000); return; }
+  let gap;
+  if(meteorRhythm.burstLeft>0){ meteorRhythm.burstLeft--; gap=420+Math.random()*880; }
+  else if(Math.random()<.28){ meteorRhythm.burstLeft=1+Math.floor(Math.random()*2); gap=1100+Math.random()*1500; }
+  else{ gap=2400+Math.random()*5200; }
+  scheduleAmbientMeteor.tid=setTimeout(()=>{ spawnAmbientMeteor(); scheduleAmbientMeteor(); }, gap|0);
+}
+
+/* ---------- 记忆尘埃（围绕记忆星球闪烁） ---------- */
+function drawMemoryDust(dt){
+  if(!scene || scene.view!=='galaxy' || !scene.dust) return;
+  const c=scene.dust, {box,fit,mobileOffset}=mapGeometry(), w=box.width,h=box.height;
+  if(!w||!h) return;
+  const dpr=Math.min(devicePixelRatio||1,1.6), cw=Math.round(w*dpr), ch=Math.round(h*dpr);
+  if(c.width!==cw||c.height!==ch){ c.width=cw;c.height=ch; }
+  const ctx=c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+  const scale=fit*zoom, ox=pan.x-480*scale, oy=pan.y+mobileOffset-350*scale;
+  for(const entry of scene.nodes){
+    if(entry.kind!=='planet') continue;
+    const q=projectPoint(entry.x,entry.y,entry.z); if(!q.visible) continue;
+    const x=ox+q.x*scale + scene.world.offsetLeft, y=oy+q.y*scale + scene.world.offsetTop;
+    const rgb = entry.level==='star' ? '255,210,126' : entry.level==='comet' ? '201,167,255' : '127,168,255';
+    const rad=Math.max(3, entry.size*q.scale*scale*.5);
+    for(let i=0;i<6;i++){
+      const a=surfaceClock*.5+i*Math.PI/3 + entry.phase;
+      const rr=rad*(1+2.2*Math.sin(i*2.4+surfaceClock));
+      const tw=.18+.22*(.5+.5*Math.sin(i+surfaceClock*2));
+      ctx.fillStyle=`rgba(${rgb},${tw})`;
+      ctx.beginPath();ctx.arc(x+Math.cos(a)*rr, y+Math.sin(a)*rr*.7, .6+.5*Math.sin(i+surfaceClock), 0, Math.PI*2);ctx.fill();
+    }
+  }
+}
+
+/* ---------- 渲染循环 ---------- */
+let raf=0, lastT=0, lastShade=0;
+function loop(t){
+  raf=requestAnimationFrame(loop);
+  const dt=lastT?Math.min(.06,(t-lastT)/1000):0; lastT=t;
+  if(!scene) return;
+  surfaceClock+=reducedMotion.matches?0:dt;
+  for(const e of scene.nodes) placeEntry(e);
+  if(t-lastShade>=80){ lastShade=t; for(const e of scene.nodes) if(!e.node.hidden) shade(e); }
+  drawMemoryDust(dt);
+  drawAmbientMeteors(dt);
+}
+
+/* ============================================================
+   应用逻辑
+   ============================================================ */
+let currentGalaxy=null;
+
+/* ---------- 场景切换 ---------- */
+function setScene(view, wrap, world, dust){
+  stopCamera();
+  focusedId=null;
+  hideDetail();
+  resetOrbit();
+  scene={view, wrap, world, nodes:[], dust: dust||null};
+}
+function onEmptySpace(){
+  if(scene.view==='galaxy' && (focusedId || $("#g-detail").classList.contains('show'))){ returnToOverview(800); }
+  else if(scene.view==='universe'){ returnToOverview(800); }
+}
+
+/* ---------- 宇宙视图渲染 ---------- */
+function renderUniverse(){
+  setScene('universe', $("#universe-wrap"), $("#universe-world"));
+  const bodies=layoutUniverseBodies();
+  buildNodes(bodies);
+  transform();
+}
+
+/* ---------- 进入星系 ---------- */
+function enterGalaxy(id){
+  const g=db.galaxies.find(x=>x.id===id);
+  if(!g) return;
+  g.lastAccessedAt=Date.now();
+  save(db);
+  currentGalaxy=id;
+  $("#universe-view").classList.remove("active");
+  $("#galaxy-view").classList.add("active");
+  renderGalaxyView(g);
+}
+
+/* ---------- 星系视图渲染 ---------- */
+function renderGalaxyView(g){
+  setScene('galaxy', $("#galaxy-wrap"), $("#galaxy-world"), $("#memoryDust"));
+  $("#g-title").textContent=g.name;
+  const typeMap={personal:"个人星系", public:"公共星系", friend:"好友星系"};
+  $("#g-type").textContent=typeMap[g.type]||"星系";
+  $("#g-freq").textContent=`编辑 ${g.editCount||0} 次 · 最近访问 ${g.lastAccessedAt?fmtDate(g.lastAccessedAt):"从未"}`;
+  db.planets.filter(p=>p.galaxyId===g.id && p.image).forEach(p=>ensureImageMaterial(p.id, p.image));
+  const bodies=layoutGalaxyBodies(g);
+  buildNodes(bodies);
+  transform();
+}
+
+/* ---------- 详情面板 ---------- */
+function showPlanetDetail(p){
+  const body=$("#g-detail-body");
+  const levelMap={star:'恒星 · 重要时刻',planet:'行星 · 日常记忆',moon:'卫星 · 小碎片',comet:'彗星'};
+  body.innerHTML=`
+    ${p.image ? `<div class="hero"><img src="${esc(p.image)}" alt=""></div>` : `<div class="hero"><span class="orb ${p.level}"></span></div>`}
+    <h2>${esc(p.title)}</h2>
+    <div class="chips"><span class="chip">${levelMap[p.level]||'行星'}</span></div>
+    ${p.text ? `<div class="body">${esc(p.text)}</div>` : `<div class="body" style="color:var(--muted)">（图片记忆）</div>`}
+    <div class="meta">记录于 ${fmtDate(p.createdAt)}</div>
+    <div class="actions"><button class="btn danger small" id="g-del">删除星球</button></div>`;
+  $("#g-detail").classList.add("show");
+  $("#g-del").onclick=()=>{
+    db.planets=db.planets.filter(x=>x.id!==p.id);
+    const g=db.galaxies.find(x=>x.id===currentGalaxy);
+    if(g) g.editCount=(g.editCount||0)+1;
+    save(db);
+    hideDetail();
+    renderGalaxyView(g);
+    toast("记忆星球已删除");
+  };
+}
+function hideDetail(){ $("#g-detail").classList.remove("show"); }
+
+/* ---------- 大爆炸 ---------- */
+function playBigBang(done){
+  const bb=$("#bigbang"), core=$("#bb-core");
+  bb.classList.add("active");
+  core.innerHTML="";
+  const colors=["#fff","#cfe0ff","#ffd27f","#c9a7ff"];
+  for(let i=0;i<120;i++){
+    const p=document.createElement("div");
+    p.className="bb-particle";
+    const ang=Math.random()*Math.PI*2, dist=120+Math.random()*260;
+    p.style.setProperty("--tx", Math.cos(ang)*dist+"px");
+    p.style.setProperty("--ty", Math.sin(ang)*dist+"px");
+    p.style.background=colors[Math.floor(Math.random()*colors.length)];
+    p.style.animationDelay=(Math.random()*.35)+"s";
+    core.appendChild(p);
+  }
+  setTimeout(()=>{ bb.classList.remove("active"); done&&done(); }, 2500);
+}
+
+/* ---------- 弹层逻辑 ---------- */
+function openModal(id){ $("#"+id).classList.add("active"); }
+function closeModal(id){ $("#"+id).classList.remove("active"); }
+
+/* ---------- 首次初始化 ---------- */
+function ensureInit(){
+  if(db.initialized){ renderUniverse(); return; }
+  playBigBang(()=>{
+    db.galaxies.push({ id:uid(), type:"personal", name:"我的星系", editCount:0, lastAccessedAt:0, createdAt:Date.now() });
+    db.initialized=true;
+    save(db);
+    renderUniverse();
+    toast("个人星系已生成，点击它进入并添加第一颗记忆星球");
+  });
+}
+
+/* ---------- 事件绑定 ---------- */
+$("#btn-add-galaxy").onclick=()=>{ openModal("galaxy-modal"); $("#gal-name").value=""; $("#gal-code").value=""; };
+$("#gal-cancel").onclick=()=>closeModal("galaxy-modal");
+$("#gal-save").onclick=()=>{
+  const name=$("#gal-name").value.trim(), code=$("#gal-code").value.trim();
+  if(!name){ toast("请填写星系名称"); return; }
+  db.galaxies.push({ id:uid(), type:"public", name:name+(code?` · ${code}`:""), editCount:0, lastAccessedAt:0, createdAt:Date.now() });
+  save(db); closeModal("galaxy-modal"); renderUniverse();
+  toast("公共星系已创建，双人/多人可共同编辑");
+};
+
+$("#btn-add-friend").onclick=()=>{ ensureMyCode(); $("#fr-mine").value=db.myFriendCode; $("#fr-code").value=""; openModal("friend-modal"); };
+$("#fr-cancel").onclick=()=>closeModal("friend-modal");
+$("#fr-save").onclick=()=>{
+  const code=$("#fr-code").value.trim().toUpperCase();
+  if(!code){ toast("请输入对方好友码"); return; }
+  if(code===db.myFriendCode){ toast("不能添加自己"); return; }
+  db.galaxies.push({ id:uid(), type:"friend", name:"好友 "+code, editCount:0, lastAccessedAt:0, createdAt:Date.now() });
+  save(db); closeModal("friend-modal"); renderUniverse();
+  toast("好友星系已出现");
+};
+
+$("#btn-back").onclick=()=>{
+  currentGalaxy=null;
+  hideDetail();
+  $("#galaxy-view").classList.remove("active");
+  $("#universe-view").classList.add("active");
+  renderUniverse();
+};
+
+$("#btn-add-planet").onclick=()=>{ $("#p-title").value=""; $("#p-text").value=""; $("#p-image").value=""; $("#p-level").value="planet"; openModal("planet-modal"); };
+$("#p-cancel").onclick=()=>closeModal("planet-modal");
+$("#p-save").onclick=()=>{
+  const title=$("#p-title").value.trim(), text=$("#p-text").value.trim(), level=$("#p-level").value, file=$("#p-image").files[0];
+  if(!title){ toast("标题不能为空"); return; }
+  const doSave=(image)=>{
+    const g=db.galaxies.find(x=>x.id===currentGalaxy);
+    const p={ id:uid(), galaxyId:currentGalaxy, title, text, image:image||null, level, createdAt:Date.now() };
+    db.planets.push(p);
+    if(g) g.editCount=(g.editCount||0)+1;
+    save(db); closeModal("planet-modal");
+    renderGalaxyView(g);
+    if(image) ensureImageMaterial(p.id, image);
+    toast("记忆星球已点亮");
+  };
+  if(file){
+    const fr=new FileReader();
+    fr.onload=()=>doSave(fr.result);
+    fr.onerror=()=>{ toast("图片读取失败"); doSave(null); };
+    fr.readAsDataURL(file);
+  } else doSave(null);
+};
+
+$("#btn-reset").onclick=()=>{
+  if(!confirm("确认清空所有演示数据并重新开始？")) return;
+  localStorage.removeItem(KEY);
+  location.reload();
+};
+
+/* ---------- 缩放工具条 ---------- */
+$("#u-zoom-in").onclick=()=>changeZoom(1.25);
+$("#u-zoom-out").onclick=()=>changeZoom(.8);
+$("#u-fit").onclick=()=>returnToOverview(900);
+$("#g-zoom-in").onclick=()=>changeZoom(1.25);
+$("#g-zoom-out").onclick=()=>changeZoom(.8);
+$("#g-fit").onclick=()=>returnToOverview(900);
+$("#g-detail-close").onclick=()=>{ hideDetail(); if(focusedId) returnToOverview(700); };
+
+/* 节点点击 */
+function onNodeClick(node){
+  const id=node.dataset.id;
+  if(scene.view==='universe'){
+    enterGalaxy(id);
+  } else {
+    const p=db.planets.find(x=>x.id===id);
+    if(!p) return;
+    const entry=scene.nodes.find(e=>e.id===id);
+    if(focusedId===id){ returnToOverview(800); return; }
+    focusBody(entry);
+    showPlanetDetail(p);
+  }
+}
+
+/* ---------- 搜索记忆星球 ---------- */
+const searchInput=$("#search-input"), searchDrop=$("#search-drop");
+searchInput.addEventListener("input", ()=>{
+  const q=searchInput.value.trim().toLowerCase();
+  if(!q){ searchDrop.classList.remove("active"); return; }
+  const hits=db.planets.filter(p=>{
+    const g=db.galaxies.find(x=>x.id===p.galaxyId);
+    return (p.title+" "+(p.text||"")+" "+(g?g.name:"")).toLowerCase().includes(q);
+  });
+  searchDrop.innerHTML="";
+  if(hits.length===0){ searchDrop.innerHTML=`<div class="search-empty">没有匹配的记忆星球</div>`; }
+  else{
+    hits.slice(0,20).forEach(p=>{
+      const g=db.galaxies.find(x=>x.id===p.galaxyId);
+      const item=document.createElement("div");
+      item.className="search-item";
+      item.innerHTML=`<div class="si-title">${esc(p.title)}</div>`+
+        `<div class="si-galaxy">${g?esc(g.name):"未知星系"}</div>`+
+        (p.text?`<div class="si-snip">${esc(p.text.slice(0,40))}</div>`:"");
+      item.addEventListener("click", ()=>{
+        searchDrop.classList.remove("active"); searchInput.value="";
+        if(p.galaxyId) enterGalaxy(p.galaxyId);
+      });
+      searchDrop.appendChild(item);
+    });
+  }
+  searchDrop.classList.add("active");
+});
+document.addEventListener("click", e=>{ if(!e.target.closest(".search")) searchDrop.classList.remove("active"); });
+searchInput.addEventListener("keydown", e=>{ if(e.key==="Escape"){ searchDrop.classList.remove("active"); searchInput.value=""; } });
+
+/* ---------- 启动 ---------- */
+initMaterials();
+buildStarfield();
+ensureMyCode();
+bindInteraction($("#universe-wrap"));
+bindInteraction($("#galaxy-wrap"));
+scheduleAmbientMeteor();
+ensureInit();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
